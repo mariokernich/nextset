@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import OSLog
 
 /// Shows the running rest on the Lock Screen and in the Dynamic Island.
 ///
@@ -7,19 +8,32 @@ import Foundation
 /// activity only needs updates when the user pauses or changes the time.
 @MainActor
 final class LiveActivityController {
+    private static let logger = Logger(subsystem: "com.mariokernich.nextset", category: "LiveActivity")
+
     private var activity: Activity<RestActivityAttributes>?
-    /// The ended activity that still shows "Next set" for a while.
-    private var finished: Activity<RestActivityAttributes>?
+    /// Ended activities that still show "Next set" for a while.
+    private var finished: [Activity<RestActivityAttributes>] = []
+    /// Serialises all ActivityKit mutations so rapid `+15s -> End` taps never race.
+    private var pendingWork: Task<Void, Never>?
+    private var stateObservationTask: Task<Void, Never>?
 
     init() {
         // Adopt an activity from a previous launch and drop any extras.
         let existing = Activity<RestActivityAttributes>.activities
         let ongoing = existing.filter(\.isOngoing)
         activity = ongoing.first
-        for extra in ongoing.dropFirst() {
-            Task { await extra.end(nil, dismissalPolicy: .immediate) }
+        if let adopted = activity {
+            observe(adopted)
         }
-        finished = existing.first { $0.activityState == .ended }
+        let extraOngoing = Array(ongoing.dropFirst())
+        finished = existing.filter { $0.activityState == .ended }
+        if !extraOngoing.isEmpty {
+            enqueue {
+                for extra in extraOngoing {
+                    await extra.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+        }
     }
 
     func update(for state: RestTimerState, enabled: Bool) {
@@ -31,10 +45,18 @@ final class LiveActivityController {
         case .running, .paused:
             dismissFinished()
             let content = Self.content(for: state)
-            if let activity, activity.isOngoing {
-                Task { await activity.update(content) }
+            if let current = activity, current.isOngoing {
+                enqueue {
+                    await current.update(content)
+                }
             } else {
-                activity = try? Activity.request(attributes: RestActivityAttributes(), content: content)
+                do {
+                    let created = try Activity.request(attributes: RestActivityAttributes(), content: content)
+                    activity = created
+                    observe(created)
+                } catch {
+                    Self.logger.debug("Activity.request failed (expected if triggered in background): \(error.localizedDescription, privacy: .public)")
+                }
             }
         case .finished:
             finish(dismissImmediately: false)
@@ -45,31 +67,68 @@ final class LiveActivityController {
 
     /// Shows "Next set" and removes the activity after a short while.
     func finish(dismissImmediately: Bool) {
-        guard let activity else { return }
-        self.activity = nil
-        var state = activity.content.state
+        guard let current = activity else { return }
+        activity = nil
+        stateObservationTask?.cancel()
+        stateObservationTask = nil
+        var state = current.content.state
         state.isFinished = true
         state.pausedRemaining = nil
         let content = ActivityContent(state: state, staleDate: nil)
         let policy: ActivityUIDismissalPolicy = dismissImmediately ? .immediate : .after(.now.addingTimeInterval(120))
         if !dismissImmediately {
-            finished = activity
+            finished.append(current)
         }
-        Task { await activity.end(content, dismissalPolicy: policy) }
+        enqueue {
+            await current.end(content, dismissalPolicy: policy)
+        }
     }
 
     /// Removes "Next set" once the user is back in the app or has moved on.
     func dismissFinished() {
-        guard let finished else { return }
-        self.finished = nil
-        Task { await finished.end(nil, dismissalPolicy: .immediate) }
+        guard !finished.isEmpty else { return }
+        let toDismiss = finished
+        finished.removeAll()
+        enqueue {
+            for item in toDismiss {
+                await item.end(nil, dismissalPolicy: .immediate)
+            }
+        }
     }
 
     private func end() {
         dismissFinished()
-        guard let activity else { return }
-        self.activity = nil
-        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        guard let current = activity else { return }
+        activity = nil
+        stateObservationTask?.cancel()
+        stateObservationTask = nil
+        enqueue {
+            await current.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    private func observe(_ target: Activity<RestActivityAttributes>) {
+        stateObservationTask?.cancel()
+        let id = target.id
+        stateObservationTask = Task { [weak self] in
+            for await state in target.activityStateUpdates {
+                guard let self, !Task.isCancelled else { return }
+                if state == .dismissed || state == .ended {
+                    if self.activity?.id == id {
+                        self.activity = nil
+                    }
+                    return
+                }
+            }
+        }
+    }
+
+    private func enqueue(_ operation: @escaping @Sendable () async -> Void) {
+        let previous = pendingWork
+        pendingWork = Task {
+            await previous?.value
+            await operation()
+        }
     }
 
     private static func content(for state: RestTimerState) -> ActivityContent<RestActivityAttributes.ContentState> {

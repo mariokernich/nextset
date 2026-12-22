@@ -20,12 +20,16 @@ struct DurationPicker: View {
         HStack(spacing: 0) {
             Picker("Minutes", selection: minutes) {
                 ForEach(Self.minuteValues, id: \.self) { value in
-                    Text(verbatim: "\(value) min").tag(value)
+                    Text("\(value) min")
+                        .monospacedDigit()
+                        .tag(value)
                 }
             }
             Picker("Seconds", selection: remainder) {
                 ForEach(secondValues, id: \.self) { value in
-                    Text(verbatim: "\(value) s").tag(value)
+                    Text("\(value) s")
+                        .monospacedDigit()
+                        .tag(value)
                 }
             }
         }

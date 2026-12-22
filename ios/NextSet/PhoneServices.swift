@@ -4,10 +4,15 @@ import UIKit
 /// Live Activity.
 @MainActor
 final class PhoneServices: TimerSideEffects {
+    /// Keep the display awake briefly on "GO!" so the next tap is ready,
+    /// without leaving the OLED lit for the full 15-minute overtime window.
+    static let finishedAwakeWindow: TimeInterval = 90
+
     private let notifications = RestNotifications()
     private let liveActivity = LiveActivityController()
     private var state = RestTimerState()
     private var settings = FeedbackSettings()
+    private var finishedSleepTask: Task<Void, Never>?
 
     /// The end of the rest the watch announces on the wrist itself.
     var watchAlertEnd: Date? {
@@ -44,13 +49,41 @@ final class PhoneServices: TimerSideEffects {
         notifications.clearDelivered()
         // The app shows "GO!" itself now.
         liveActivity.dismissFinished()
+        updateIdleTimer()
     }
 
-    /// Awake during the rest and on "GO!", so the next timer is one tap away
-    /// between sets. Not while paused: a forgotten pause would keep it on for good.
+    /// Awake during the rest and briefly on "GO!" (up to `finishedAwakeWindow`).
+    /// Never while paused: a forgotten pause would keep the screen on for good.
     private func updateIdleTimer() {
-        let isTraining = state.phase == .running || state.phase == .finished
-        UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn && isTraining
+        finishedSleepTask?.cancel()
+        finishedSleepTask = nil
+        guard settings.keepScreenOn else {
+            UIApplication.shared.isIdleTimerDisabled = false
+            return
+        }
+        switch state.phase {
+        case .running:
+            UIApplication.shared.isIdleTimerDisabled = true
+        case .finished:
+            let elapsed = state.overtime(at: .now)
+            let remainingAwake = Self.finishedAwakeWindow - elapsed
+            if remainingAwake > 0 {
+                UIApplication.shared.isIdleTimerDisabled = true
+                finishedSleepTask = Task { [weak self] in
+                    do {
+                        try await Task.sleep(for: .seconds(remainingAwake))
+                    } catch {
+                        return
+                    }
+                    guard let self, self.state.phase == .finished else { return }
+                    UIApplication.shared.isIdleTimerDisabled = false
+                }
+            } else {
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
+        case .idle, .paused:
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
     }
 
     private func updateNotification() {

@@ -1,27 +1,46 @@
 import SwiftUI
 
 /// The big countdown ring.
+///
+/// The `End rest` (`×`) button sits cleanly outside the ring perimeter so the
+/// 360° progress arc is never obscured. Ring motion updates at 30 Hz while text
+/// and VoiceOver labels update only once per second.
 struct TimerDial: View {
     @Environment(TimerStore.self) private var store
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    let diameter: CGFloat
 
     var body: some View {
         let timer = store.timer
-        let interval = timer.phase == .finished ? 1.0 : 1.0 / 30.0
-        TimelineView(.animation(minimumInterval: interval, paused: timer.phase == .idle || timer.phase == .paused)) { context in
-            DialFace(
-                timer: timer,
-                idleSeconds: store.idleSeconds,
-                countdownSeconds: store.settings.countdownSeconds,
-                now: context.date
-            )
-        }
-        // The dial is a Liquid Glass disc; the ring runs along its rim.
-        .background {
-            Circle()
-                .fill(.clear)
-                .glassEffect(.regular, in: .circle)
-        }
-        .overlay(alignment: .topTrailing) {
+        ZStack(alignment: .topTrailing) {
+            ZStack {
+                DialRingLayer(
+                    timer: timer,
+                    countdownSeconds: store.settings.countdownSeconds,
+                    diameter: diameter
+                )
+                DialTextLayer(
+                    timer: timer,
+                    idleSeconds: store.idleSeconds,
+                    countdownSeconds: store.settings.countdownSeconds,
+                    diameter: diameter
+                )
+            }
+            .frame(width: diameter, height: diameter)
+            .background {
+                if reduceTransparency || contrast == .increased {
+                    Circle()
+                        .fill(Theme.opaqueCard)
+                        .overlay(Circle().strokeBorder(Theme.activeBorder, lineWidth: 1))
+                } else {
+                    Circle()
+                        .fill(.clear)
+                        .glassEffect(.regular, in: .circle)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+
             if timer.phase != .idle {
                 Button("End rest", systemImage: "xmark") {
                     withAnimation(.snappy) { store.stop() }
@@ -30,67 +49,139 @@ struct TimerDial: View {
                 .font(.body.weight(.semibold))
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
-                .controlSize(.large)
+                .controlSize(.regular)
+                .frame(minWidth: 44, minHeight: 44)
+                .offset(x: 6, y: -6)
                 .transition(.scale.combined(with: .opacity))
             }
         }
+        // Slightly wider wrapper lets `×` sit outside the ring without clipping.
+        .frame(width: diameter + 28, height: diameter)
         .animation(.snappy, value: timer.phase)
     }
 }
 
-private struct DialFace: View {
+/// High-frequency (30 Hz) ring sweep + subtle countdown beat — isolated from text/VoiceOver.
+private struct DialRingLayer: View {
+    let timer: RestTimerState
+    let countdownSeconds: Int
+    let diameter: CGFloat
+
+    var body: some View {
+        let paused = timer.phase == .idle || timer.phase == .paused || timer.phase == .finished
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { context in
+            let now = context.date
+            let seconds = timer.displayedSeconds(at: now)
+            let inCountdown = timer.phase == .running && seconds > 0 && seconds <= countdownSeconds
+            let tint = inCountdown ? Theme.countdown : Theme.accent
+            let baseLine = max(10, diameter * 0.05)
+            // Slightly thicker ring in the final countdown gives a non-color cue as well.
+            let lineWidth = inCountdown ? baseLine * 1.15 : baseLine
+
+            TimerRing(
+                progress: timer.phase == .finished ? 1 : timer.fractionRemaining(at: now),
+                tint: tint,
+                lineWidth: lineWidth
+            )
+            .padding(baseLine * 0.6)
+            .opacity(ringOpacity)
+        }
+    }
+
+    private var ringOpacity: Double {
+        switch timer.phase {
+        case .idle: 0.6
+        case .paused: 0.45
+        case .running, .finished: 1
+        }
+    }
+}
+
+/// Low-frequency (1 Hz) labels, digits and VoiceOver semantics.
+private struct DialTextLayer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let timer: RestTimerState
     let idleSeconds: Int
     let countdownSeconds: Int
-    let now: Date
+    let diameter: CGFloat
 
     var body: some View {
-        let remaining = timer.remaining(at: now)
-        let seconds = timer.displayedSeconds(at: now)
-        let inCountdown = timer.phase == .running && seconds > 0 && seconds <= countdownSeconds
-        let tint = inCountdown ? Theme.countdown : Theme.accent
-        // A short "beat" on every countdown second.
-        let beat = inCountdown ? 1 + 0.07 * pow(remaining - remaining.rounded(.down), 4) : 1
+        let paused = timer.phase == .idle || timer.phase == .paused
+        // When Reduce Motion is off and in final countdown, tick faster only for the beat pulse.
+        let interval: TimeInterval = (timer.phase == .running && !reduceMotion) ? 1.0 / 15.0 : 1.0
+        TimelineView(.animation(minimumInterval: interval, paused: paused)) { context in
+            let now = context.date
+            let remaining = timer.remaining(at: now)
+            let seconds = timer.displayedSeconds(at: now)
+            let inCountdown = timer.phase == .running && seconds > 0 && seconds <= countdownSeconds
+            let beat: Double = (inCountdown && !reduceMotion)
+                ? 1 + 0.07 * pow(remaining - remaining.rounded(.down), 4)
+                : 1
 
-        GeometryReader { proxy in
-            let diameter = min(proxy.size.width, proxy.size.height)
-            let lineWidth = max(10, diameter * 0.05)
-            ZStack {
-                TimerRing(
-                    progress: timer.phase == .finished ? 1 : timer.fractionRemaining(at: now),
-                    tint: tint,
-                    lineWidth: lineWidth
-                )
-                .padding(lineWidth * 0.6)
-                .opacity(ringOpacity)
-
-                VStack(spacing: diameter * 0.015) {
-                    Text(caption)
-                        .font(.system(size: max(11, diameter * 0.045), weight: .bold))
-                        .tracking(1.6)
-                        .textCase(.uppercase)
-                        .foregroundStyle(timer.phase == .finished ? Theme.accentText : .secondary)
-
-                    mainText(seconds: seconds, diameter: diameter)
-                        .foregroundStyle(timer.phase == .finished ? Theme.accent : (inCountdown ? Theme.countdown : .primary))
-                        .scaleEffect(beat)
-
-                    detail
-                        .font(.system(size: max(12, diameter * 0.05), weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .padding(.horizontal, diameter * 0.12)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            DialFaceContent(
+                timer: timer,
+                idleSeconds: idleSeconds,
+                seconds: seconds,
+                overtimeSeconds: Int(timer.overtime(at: now)),
+                inCountdown: inCountdown,
+                beat: beat,
+                diameter: diameter
+            )
         }
+    }
+}
+
+private struct DialFaceContent: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let timer: RestTimerState
+    let idleSeconds: Int
+    let seconds: Int
+    let overtimeSeconds: Int
+    let inCountdown: Bool
+    let beat: Double
+    let diameter: CGFloat
+
+    var body: some View {
+        VStack(spacing: diameter * 0.015) {
+            HStack(spacing: 4) {
+                if inCountdown {
+                    Circle()
+                        .fill(Theme.coralText)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+                Text(caption)
+            }
+            .font(.system(size: max(11, diameter * 0.045), weight: .bold))
+            .tracking(1.6)
+            .textCase(.uppercase)
+            .foregroundStyle(inCountdown ? Theme.coralText : (timer.phase == .finished ? Theme.accentText : .secondary))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+
+            mainText
+                .foregroundStyle(timer.phase == .finished ? Theme.accent : (inCountdown ? Theme.countdown : .primary))
+                .scaleEffect(beat)
+
+            detail
+                .font(.system(size: max(12, diameter * 0.05), weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(minHeight: max(18, diameter * 0.08))
+        }
+        .padding(.horizontal, diameter * 0.12)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(caption)
-        .accessibilityValue(spokenValue(seconds: seconds))
+        .accessibilityValue(spokenValue)
     }
 
     @ViewBuilder
-    private func mainText(seconds: Int, diameter: CGFloat) -> some View {
+    private var mainText: some View {
         let font = Font.system(size: diameter * 0.24, weight: .semibold, design: .rounded)
         switch timer.phase {
         case .finished:
@@ -102,31 +193,28 @@ private struct DialFace: View {
             Text(verbatim: DurationFormat.clock(idleSeconds))
                 .font(font)
                 .monospacedDigit()
-                .contentTransition(.numericText())
-                .animation(.snappy, value: idleSeconds)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : .snappy, value: idleSeconds)
         case .running, .paused:
             Text(verbatim: DurationFormat.clock(seconds))
                 .font(font)
                 .monospacedDigit()
-                .contentTransition(.numericText(countsDown: true))
-                .animation(.snappy, value: seconds)
-        }
-    }
-
-    private var ringOpacity: Double {
-        switch timer.phase {
-        case .idle: 0.6
-        case .paused: 0.45
-        case .running, .finished: 1
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                .animation(reduceMotion ? nil : .snappy, value: seconds)
         }
     }
 
     private var caption: LocalizedStringKey {
+        if inCountdown { return "Get ready" }
         switch timer.phase {
-        case .idle: "Ready"
-        case .running: "Rest"
-        case .paused: "Paused"
-        case .finished: "Next set"
+        case .idle: return "Ready"
+        case .running: return "Rest"
+        case .paused: return "Paused"
+        case .finished: return "Next set"
         }
     }
 
@@ -142,16 +230,28 @@ private struct DialFace: View {
         case .paused:
             Text("of \(DurationFormat.clock(Int(timer.duration)))")
         case .finished:
-            Text(verbatim: "+" + DurationFormat.clock(Int(timer.overtime(at: now))))
-                .foregroundStyle(Theme.countdown)
+            Text(verbatim: "+" + DurationFormat.clock(overtimeSeconds))
+                .foregroundStyle(Theme.coralText)
+                .fontWeight(.semibold)
         }
     }
 
-    private func spokenValue(seconds: Int) -> String {
+    private var spokenValue: String {
         switch timer.phase {
-        case .idle: DurationFormat.spoken(idleSeconds)
-        case .running, .paused: DurationFormat.spoken(seconds)
-        case .finished: String(localized: "Rest is over")
+        case .idle:
+            return DurationFormat.spoken(idleSeconds)
+        case .running:
+            let base = DurationFormat.spoken(seconds)
+            if let end = timer.endDate {
+                let endText = end.formatted(date: .omitted, time: .shortened)
+                return "\(base), \(String(localized: "Next set at \(endText)"))"
+            }
+            return base
+        case .paused:
+            return DurationFormat.spoken(seconds)
+        case .finished:
+            let over = DurationFormat.spoken(overtimeSeconds)
+            return "\(String(localized: "Rest is over")), +\(over)"
         }
     }
 }

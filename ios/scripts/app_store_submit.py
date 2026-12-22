@@ -9,7 +9,7 @@ API rejects the submission and the reasons are printed.
     ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_P8="$(cat AuthKey_….p8)" \
         ios/scripts/app_store_submit.py --version 1.0 --build 2
 
-Needs PyJWT with cryptography and requests: pip install "pyjwt[crypto]" requests
+Needs dependencies from ios/scripts/requirements.txt.
 """
 
 import argparse
@@ -19,6 +19,8 @@ import time
 
 import jwt
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 API = "https://api.appstoreconnect.apple.com/v1"
 BUNDLE_ID = "com.mariokernich.nextset"
@@ -31,6 +33,16 @@ class AppStoreConnect:
         self.private_key = private_key
         self.token = None
         self.token_expiry = 0
+        self.session = requests.Session()
+        retry = Retry(
+            total=4,
+            backoff_factor=2,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=("GET", "PATCH", "POST"),
+            raise_on_status=False,
+        )
+        adapter = HTTPAdapter(max_retries=retry)
+        self.session.mount("https://", adapter)
 
     def _authorization(self):
         # Tokens may live 20 minutes at most; renew a little earlier.
@@ -46,9 +58,12 @@ class AppStoreConnect:
         return f"Bearer {self.token}"
 
     def call(self, method, path, allow=(), **kwargs):
-        response = requests.request(
-            method, API + path, headers={"Authorization": self._authorization()}, timeout=60, **kwargs
-        )
+        try:
+            response = self.session.request(
+                method, API + path, headers={"Authorization": self._authorization()}, timeout=60, **kwargs
+            )
+        except requests.RequestException as exc:
+            fail(f"{method} {path} failed with network error: {exc}")
         if response.status_code >= 400 and response.status_code not in allow:
             fail(f"{method} {path} failed with HTTP {response.status_code}", response)
         return response.json() if response.content else {}

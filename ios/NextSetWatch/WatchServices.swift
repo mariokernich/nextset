@@ -24,6 +24,8 @@ final class WatchServices: NSObject, TimerSideEffects {
     /// leaves out its own notification (it would arrive here as a second one).
     var alertDidChange: (@MainActor (Date?) -> Void)?
     private var alertTask: Task<Void, Never>?
+    private var stopSessionTask: Task<Void, Never>?
+    private var retrySessionTask: Task<Void, Never>?
     private let log = DiagnosticsLog.shared
 
     /// Diagnostics: app state, background session and training mode.
@@ -48,7 +50,8 @@ final class WatchServices: NSObject, TimerSideEffects {
     init(workout: WorkoutController) {
         self.workout = workout
         super.init()
-        notifications.delay = 3
+        // 4 s gives a clean 1 s buffer beyond TimerStore's 3 s inTime window.
+        notifications.delay = 4
         notifications.eventDidHappen = { [log] event in
             log.add(event)
         }
@@ -60,13 +63,17 @@ final class WatchServices: NSObject, TimerSideEffects {
 
     func timerStateDidChange(_ state: RestTimerState, settings: FeedbackSettings) {
         if state.phase != self.state.phase {
-            log.add("rest \(state.phase) · \(stateSummary)")
+            log.add("rest \(state.phase) · \(self.stateSummary)")
         }
         self.state = state
         self.settings = settings
-        workout.timerDidChange(isResting: state.phase == .running || state.phase == .paused)
+        // Only `.running` holds off the 30-minute workout idle timeout:
+        // a forgotten paused rest must not drain the watch battery indefinitely.
+        workout.timerDidChange(isResting: state.phase == .running)
         switch state.phase {
         case .running:
+            stopSessionTask?.cancel()
+            stopSessionTask = nil
             wantsSession = true
             mayRetrySession = true
             startTrainingIfNeeded()
@@ -83,7 +90,7 @@ final class WatchServices: NSObject, TimerSideEffects {
     func timerDidFinish(_ state: RestTimerState, settings: FeedbackSettings, inTime: Bool) {
         self.state = state
         self.settings = settings
-        log.add("finish \(inTime ? "in time" : "late") · \(stateSummary)")
+        log.add("finish \(inTime ? "in time" : "late") · \(self.stateSummary)")
         if inTime {
             // The alert was just played on the wrist; the fallback is still pending.
             notifications.cancel()
@@ -91,11 +98,15 @@ final class WatchServices: NSObject, TimerSideEffects {
             log.add("notification cancelled")
         }
         // Give the final haptics a moment before the app may be suspended.
-        Task {
-            try? await Task.sleep(for: .seconds(4))
-            if self.state.phase != .running {
-                self.stopSession()
+        stopSessionTask?.cancel()
+        stopSessionTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(4))
+            } catch {
+                return
             }
+            guard let self, self.state.phase != .running else { return }
+            self.stopSession()
         }
     }
 
@@ -109,27 +120,26 @@ final class WatchServices: NSObject, TimerSideEffects {
 
     // MARK: Session
 
-    /// Training mode starts with a rest started on the watch. Only the workout
-    /// keeps the app running with the wrist down for longer rests, so that
-    /// the countdown taps arrive; the extended runtime session lets the app
-    /// sleep until shortly before the end. Until the workout runs (or if
-    /// Health access is denied) that session stands in.
+    /// Training mode starts with a rest started on the watch when enabled.
+    /// Does not retry if Health access was denied or the user manually ended training.
     private func startTrainingIfNeeded() {
-        guard !workout.isActive, !workout.isStarting, workout.isAvailable,
+        guard settings.autoStartTraining,
+              workout.shouldAutoStart,
               WKApplication.shared().applicationState == .active else { return }
         log.add("training auto-start")
-        Task { await workout.start() }
+        Task { await workout.start(manual: false) }
     }
 
     /// The workout keeps the app running by itself; both can't run at once.
     private func workoutDidChange() {
-        log.add("training \(workout.isActive ? "started" : "ended")")
+        log.add("training \(self.workout.isActive ? "started" : "ended")")
         if workout.isActive {
             stopSession()
         } else if wantsSession, state.phase == .running {
             mayRetrySession = true
             startSessionIfNeeded()
         }
+        updateNotification()
     }
 
     private func startSessionIfNeeded() {
@@ -145,6 +155,10 @@ final class WatchServices: NSObject, TimerSideEffects {
     }
 
     private func stopSession() {
+        retrySessionTask?.cancel()
+        retrySessionTask = nil
+        stopSessionTask?.cancel()
+        stopSessionTask = nil
         guard let session else { return }
         self.session = nil
         // Also one that hasn't reported its start yet; it would run on unnoticed.
@@ -157,13 +171,21 @@ final class WatchServices: NSObject, TimerSideEffects {
     /// is on screen it holds it back (see `RestNotifications`).
     private func updateNotification() {
         notifications.update(for: state, settings: settings)
-        let end = state.phase == .running && settings.notificationsEnabled ? state.endDate : nil
+        let runningEnd = state.phase == .running ? state.endDate : nil
+        let watchHandlesItself = workout.isActive
+        let wantsFallbackNotification = settings.notificationsEnabled
         alertTask?.cancel()
         alertTask = Task {
-            // Only a notification that can be shown replaces the iPhone's.
-            var announced = end
-            if announced != nil, !(await RestNotifications.isAuthorized()) {
-                announced = nil
+            // The watch suppresses the iPhone's duplicate notification whenever
+            // either training mode is keeping the watch app alive to play the end
+            // itself, or an authorized watch notification is scheduled.
+            var announced: Date?
+            if let end = runningEnd {
+                if watchHandlesItself {
+                    announced = end
+                } else if wantsFallbackNotification, await RestNotifications.isAuthorized() {
+                    announced = end
+                }
             }
             guard !Task.isCancelled else { return }
             self.alertDidChange?(announced)
@@ -176,12 +198,16 @@ final class WatchServices: NSObject, TimerSideEffects {
             self.session = nil
             if wantsSession, state.phase == .running, mayRetrySession {
                 mayRetrySession = false
-                Task {
-                    try? await Task.sleep(for: .seconds(1))
-                    if self.wantsSession, self.state.phase == .running {
-                        self.startSessionIfNeeded()
-                        self.updateNotification()
+                retrySessionTask?.cancel()
+                retrySessionTask = Task { [weak self] in
+                    do {
+                        try await Task.sleep(for: .seconds(1))
+                    } catch {
+                        return
                     }
+                    guard let self, self.wantsSession, self.state.phase == .running else { return }
+                    self.startSessionIfNeeded()
+                    self.updateNotification()
                 }
             }
         }

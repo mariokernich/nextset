@@ -23,7 +23,7 @@ extension TimerLibrary {
     }
 
     mutating func save(seconds: Int, name: String, for target: TimerEditorTarget) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = RestPreset.sanitizeName(name)
         switch target {
         case .quick(let index):
             guard quickTimers.indices.contains(index) else { return }

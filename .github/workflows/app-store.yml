@@ -27,6 +27,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 # One release at a time; a second run waits.
 concurrency:
   group: app-store
@@ -47,7 +50,7 @@ jobs:
       run:
         working-directory: ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Same choice as the iOS CI: the newest Xcode 27 on the image, otherwise its default.
       - name: Xcode
@@ -66,11 +69,13 @@ jobs:
           PROFILE_WATCH: ${{ secrets.PROFILE_WATCH }}
           PROFILE_WIDGETS: ${{ secrets.PROFILE_WIDGETS }}
         run: |
+          umask 077
           for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 DISTRIBUTION_P12 DISTRIBUTION_P12_PASSWORD PROFILE_APP PROFILE_WATCH PROFILE_WIDGETS; do
             if [ -z "$(printenv $name)" ]; then echo "::error::The secret $name is not set"; exit 1; fi
           done
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           printf '%s\n' "$ASC_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
 
           keychain="$RUNNER_TEMP/signing.keychain-db"
           keychain_password=$(openssl rand -hex 24)
@@ -81,7 +86,7 @@ jobs:
           security import "$RUNNER_TEMP/distribution.p12" -k "$keychain" -P "$DISTRIBUTION_P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/distribution.p12"
+          rm -f "$RUNNER_TEMP/distribution.p12"
 
           for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$dir"
@@ -103,6 +108,8 @@ jobs:
           echo "NextSet $version ($build)"
 
       - name: Archive
+        env:
+          NEXTSET_BUILD: ${{ steps.version.outputs.build }}
         run: |
           set -o pipefail
           xcodebuild archive \
@@ -116,29 +123,44 @@ jobs:
             "NEXTSET_PROFILE_APP=NextSet App Store CI" \
             "NEXTSET_PROFILE_WATCH=NextSet Watch App Store CI" \
             "NEXTSET_PROFILE_WIDGETS=NextSet Widgets App Store CI" \
-            CURRENT_PROJECT_VERSION=${{ steps.version.outputs.build }} \
+            "CURRENT_PROJECT_VERSION=$NEXTSET_BUILD" \
             2>&1 | tee archive.log | grep -E "(error|warning):|\*\* ARCHIVE" || true
           grep -q "\*\* ARCHIVE SUCCEEDED \*\*" archive.log
 
       - name: Upload to App Store Connect
+        env:
+          NEXTSET_VERSION: ${{ steps.version.outputs.version }}
+          NEXTSET_BUILD: ${{ steps.version.outputs.build }}
         run: |
           set -o pipefail
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/NextSet.xcarchive" \
             -exportOptionsPlist Config/ExportOptions-CI.plist \
             -exportPath "$RUNNER_TEMP/export" \
-            2>&1 | tee upload.log | grep -E "(error|warning):|\*\* EXPORT" || true
-          grep -q "\*\* EXPORT SUCCEEDED \*\*" upload.log
+            2>&1 | tee upload-raw.log | grep -E "(error|warning):|\*\* EXPORT" || true
+          grep -q "\*\* EXPORT SUCCEEDED \*\*" upload-raw.log
           xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/export/NextSet.ipa" \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee -a upload.log
-          echo "Uploaded NextSet ${{ steps.version.outputs.version }} (${{ steps.version.outputs.build }}) to App Store Connect" >> "$GITHUB_STEP_SUMMARY"
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee -a upload-raw.log
+          grep -E "(error|warning|ERROR|WARNING|\*\* EXPORT|No errors uploading)" upload-raw.log > upload-summary.log || true
+          echo "Uploaded NextSet $NEXTSET_VERSION ($NEXTSET_BUILD) to App Store Connect" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_"*.p8
+          rm -f "$RUNNER_TEMP/distribution.p12"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/nextset-"*.mobileprovision
+          rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/nextset-"*.mobileprovision
 
       - name: Upload logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: app-store-logs
-          path: "ios/*.log"
+          path: |
+            ios/archive.log
+            ios/upload-summary.log
           if-no-files-found: ignore
 
   # Waiting for App Store Connect to process the build takes a while, so this
@@ -150,17 +172,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
 
-      - name: Submit NextSet ${{ needs.upload.outputs.version }} (${{ needs.upload.outputs.build }})
+      # Install pinned dependencies BEFORE secrets are exposed to the environment.
+      - name: Install Python dependencies
+        run: pip install --quiet -r ios/scripts/requirements.txt
+
+      - name: Submit build for App Review
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          NEXTSET_VERSION: ${{ needs.upload.outputs.version }}
+          NEXTSET_BUILD: ${{ needs.upload.outputs.build }}
         run: |
-          pip install --quiet "pyjwt[crypto]" requests
-          python ios/scripts/app_store_submit.py --version "${{ needs.upload.outputs.version }}" --build "${{ needs.upload.outputs.build }}"
+          python ios/scripts/app_store_submit.py --version "$NEXTSET_VERSION" --build "$NEXTSET_BUILD"

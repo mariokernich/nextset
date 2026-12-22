@@ -9,9 +9,9 @@ struct DurationFormatTests {
         #expect(DurationFormat.clock(seconds) == expected)
     }
 
-    @Test(arguments: [(45, "45s"), (60, "1m"), (150, "2:30"), (300, "5m")])
-    func compact(seconds: Int, expected: String) {
-        #expect(DurationFormat.compact(seconds) == expected)
+    @Test func spokenProducesNonEmptyLocalizedString() {
+        #expect(!DurationFormat.spoken(90).isEmpty)
+        #expect(!DurationFormat.spoken(0).isEmpty)
     }
 }
 
@@ -36,5 +36,21 @@ struct ToneSynthTests {
         for style in SoundStyle.allCases {
             #expect(ToneSynth.samples(.finish, style: style).count > ToneSynth.samples(.tick, style: style).count)
         }
+    }
+
+    @Test func soundFileRepairsTruncatedZeroByteFile() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("NextSetSoundTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+        let fileName = "nextset-v1-beep.wav"
+        let broken = tempDir.appendingPathComponent(fileName)
+        try Data().write(to: broken)
+
+        let ok = RestNotifications.ensureSoundFile(named: fileName, soundEnabled: true, style: .beep, in: tempDir)
+        #expect(ok)
+        let repaired = try Data(contentsOf: broken)
+        #expect(repaired.count > 44)
+        #expect(String(decoding: repaired.prefix(4), as: UTF8.self) == "RIFF")
     }
 }

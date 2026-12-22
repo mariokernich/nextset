@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -23,24 +24,32 @@ struct RestLiveActivity: Widget {
                         .padding(.trailing, 6)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    RestCaption(state: state, isOver: isOver)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 6)
+                    VStack(alignment: .leading, spacing: 8) {
+                        RestCaption(state: state, isOver: isOver)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !isOver {
+                            RestActivityControls(isPaused: state.isPaused)
+                        }
+                    }
+                    .padding(.horizontal, 6)
                 }
             } compactLeading: {
                 RestRing(state: state, isOver: isOver, lineWidth: 3.5)
                     .frame(width: 20, height: 20)
             } compactTrailing: {
                 RestTime(state: state, isOver: isOver)
-                    .font(.system(.body, design: .rounded).weight(.semibold))
-                    .frame(maxWidth: 52)
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: 54)
             } minimal: {
                 RestRing(state: state, isOver: isOver, lineWidth: 3.5)
                     .frame(width: 20, height: 20)
             }
-            .keylineTint(Theme.coral)
+            .keylineTint(isOver ? Theme.coral : Theme.accent)
         }
         .supplementalActivityFamilies([.small])
     }
@@ -62,30 +71,72 @@ struct RestLockScreenView: View {
                     .frame(width: 44, height: 44)
                 RestTime(state: state, isOver: isOver, alignment: .leading)
                     .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(10)
         default:
-            HStack(spacing: 16) {
-                RestRing(state: state, isOver: isOver, lineWidth: 7)
-                    .frame(width: 64, height: 64)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        KettlebellMark()
-                            .frame(width: 12, height: 14)
-                        Text(verbatim: "NextSet")
-                            .font(.caption.weight(.bold))
-                    }
-                    .foregroundStyle(.secondary)
-                    RestTime(state: state, isOver: isOver, alignment: .leading)
-                        .font(.system(size: 44, weight: .semibold, design: .rounded))
-                    RestCaption(state: state, isOver: isOver)
-                        .font(.footnote.weight(.medium))
+            VStack(spacing: 12) {
+                HStack(spacing: 16) {
+                    RestRing(state: state, isOver: isOver, lineWidth: 7)
+                        .frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            KettlebellMark()
+                                .frame(width: 12, height: 14)
+                            Text(verbatim: "NextSet")
+                                .font(.caption.weight(.bold))
+                        }
                         .foregroundStyle(.secondary)
+                        RestTime(state: state, isOver: isOver, alignment: .leading)
+                            .font(.system(size: 44, weight: .semibold, design: .rounded))
+                        RestCaption(state: state, isOver: isOver)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if !isOver {
+                    RestActivityControls(isPaused: state.isPaused)
+                }
             }
             .padding(16)
+        }
+    }
+}
+
+private struct RestActivityControls: View {
+    let isPaused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(intent: TogglePauseLiveActivityIntent()) {
+                Label(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(Theme.accent)
+
+            Button(intent: AddFifteenLiveActivityIntent()) {
+                Text(verbatim: "+15 s")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(Theme.accent)
+
+            Button(intent: EndRestLiveActivityIntent()) {
+                Label("End rest", systemImage: "xmark")
+                    .labelStyle(.iconOnly)
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(Theme.accent)
+            .accessibilityLabel("End rest")
         }
     }
 }
@@ -124,9 +175,9 @@ struct RestRing: View {
         ZStack {
             if isOver {
                 Circle()
-                    .stroke(Theme.accent, lineWidth: lineWidth)
+                    .strokeBorder(Theme.accent, lineWidth: lineWidth)
                 Image(systemName: "figure.strengthtraining.traditional")
-                    .font(.system(size: lineWidth * 3.2, weight: .semibold))
+                    .font(.system(size: lineWidth * 2.6, weight: .semibold))
                     .foregroundStyle(Theme.accent)
             } else if let paused = state.pausedRemaining {
                 TimerRing(

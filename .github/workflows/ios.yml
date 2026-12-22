@@ -17,6 +17,9 @@ on:
         options: [all, iphone, watch, none]
         default: all
 
+permissions:
+  contents: read
+
 # One run per branch: a newer push, pull request update or manual run
 # replaces the one in progress.
 concurrency:
@@ -37,7 +40,7 @@ jobs:
       run:
         working-directory: ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The project is maintained in Xcode 27: use the newest Xcode 27 on the
       # image once it has one, until then the image's default Xcode.
@@ -75,7 +78,7 @@ jobs:
 
       - name: Upload screenshots
         if: always() && env.SCREENSHOTS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: screenshots
           path: ios/screenshots
@@ -83,7 +86,7 @@ jobs:
 
       - name: Upload build log
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: build-log
           path: ios/build.log

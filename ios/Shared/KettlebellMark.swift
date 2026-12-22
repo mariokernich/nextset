@@ -43,9 +43,9 @@ enum KettlebellGeometry {
     }
 }
 
-/// Handle and body with the dial face cut out.
+/// Handle and body with the dial face cut out (precomputed once on artboard coordinates).
 struct KettlebellSilhouette: Shape {
-    func path(in rect: CGRect) -> Path {
+    private static let unitPath: Path = {
         let c = KettlebellGeometry.center
         let r = KettlebellGeometry.bodyRadius
         let body = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
@@ -64,13 +64,16 @@ struct KettlebellSilhouette: Shape {
             width: KettlebellGeometry.faceRadius * 2, height: KettlebellGeometry.faceRadius * 2
         ))
         return handleShape.union(body).subtracting(face)
-            .applying(KettlebellGeometry.transform(for: rect))
+    }()
+
+    func path(in rect: CGRect) -> Path {
+        Self.unitPath.applying(KettlebellGeometry.transform(for: rect))
     }
 }
 
-/// The volt timer arc inside the dial: three quarters of a turn.
+/// The coral timer arc inside the dial: three quarters of a turn.
 struct KettlebellRing: Shape {
-    func path(in rect: CGRect) -> Path {
+    private static let unitPath: Path = {
         var arc = Path()
         arc.addArc(
             center: KettlebellGeometry.center,
@@ -79,6 +82,10 @@ struct KettlebellRing: Shape {
             endAngle: .degrees(180),
             clockwise: false
         )
-        return arc.applying(KettlebellGeometry.transform(for: rect))
+        return arc
+    }()
+
+    func path(in rect: CGRect) -> Path {
+        Self.unitPath.applying(KettlebellGeometry.transform(for: rect))
     }
 }

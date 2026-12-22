@@ -1,3 +1,4 @@
+import ActivityKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -5,15 +6,16 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var editor: TimerEditorTarget?
     /// Notifications are turned off for NextSet in the iOS settings.
     @State private var notificationsDenied = false
+    /// Live Activities are turned off for NextSet in the iOS settings.
+    @State private var liveActivitiesDisabled = false
+    @State private var statusTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
             Form {
-                quickTimersSection
-                presetsSection
+                timersOverviewSection
                 countdownSection
                 duringRestSection
                 aboutSection
@@ -28,78 +30,43 @@ struct SettingsView: View {
                     .tint(Theme.controlTint)
                 }
             }
-            .sheet(item: $editor) { target in
-                TimerEditorSheet(target: target)
-            }
             // Again after a visit to the iOS settings. Not `.task(id:)`: with
             // the iOS 27.2 SDK it needs a SwiftUI symbol iOS 27.2 betas lack.
             .onChange(of: scenePhase, initial: true) { _, phase in
+                statusTask?.cancel()
                 guard phase == .active else { return }
-                Task {
+                liveActivitiesDisabled = !ActivityAuthorizationInfo().areActivitiesEnabled
+                statusTask = Task {
                     notificationsDenied = await RestNotifications.isDenied()
                 }
+            }
+            .onDisappear {
+                statusTask?.cancel()
+                statusTask = nil
             }
         }
     }
 
     // MARK: Sections
 
-    private var quickTimersSection: some View {
+    /// Progressive Disclosure: keeps Countdown & During a rest immediately above the fold.
+    private var timersOverviewSection: some View {
         Section {
-            LabeledContent("Number of quick timers") {
-                Picker("Number of quick timers", selection: librarySetting(\.quickTimerCount)) {
-                    Text(verbatim: "1").tag(1)
-                    Text(verbatim: "2").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 110)
-            }
-
-            ForEach(Array(store.library.visibleQuickTimers.enumerated()), id: \.element.id) { index, preset in
-                Button {
-                    editor = .quick(index)
+            NavigationLink {
+                ManageTimersView()
+            } label: {
+                LabeledContent {
+                    Text(verbatim: "\(store.library.visibleQuickTimers.count) + \(store.library.presets.count)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 } label: {
-                    TimerRow(preset: preset, quickIndex: index)
+                    Label("Manage timers", systemImage: "bolt.fill")
                 }
             }
         } header: {
-            Text("Quick timers")
+            Text("Timers")
         } footer: {
-            Text("Quick timers are the big buttons on the start screen.")
-        }
-    }
-
-    private var presetsSection: some View {
-        Section {
-            ForEach(store.library.presets) { preset in
-                Button {
-                    editor = .preset(preset.id)
-                } label: {
-                    TimerRow(preset: preset, quickIndex: nil)
-                }
-            }
-            .onDelete { offsets in
-                store.updateLibrary { $0.presets.remove(atOffsets: offsets) }
-            }
-            .onMove { source, destination in
-                store.updateLibrary { $0.presets.move(fromOffsets: source, toOffset: destination) }
-            }
-
-            Button("Add timer", systemImage: "plus.circle.fill") {
-                editor = .newPreset
-            }
-            .disabled(store.library.presets.count >= TimerLibrary.maxPresets)
-        } header: {
-            HStack {
-                Text("More timers")
-                Spacer()
-                EditButton()
-                    .font(.footnote.weight(.semibold))
-                    .textCase(nil)
-            }
-        } footer: {
-            Text("Timers you edit here also appear on your Apple Watch.")
+            Text("Edit quick timers, reorder presets, or add new rest times. Changes sync with your Apple Watch.")
         }
     }
 
@@ -108,32 +75,54 @@ struct SettingsView: View {
             Picker("Signal during the last", selection: setting(\.countdownSeconds)) {
                 Text("Off").tag(0)
                 ForEach(FeedbackSettings.countdownOptions.filter { $0 > 0 }, id: \.self) { value in
-                    Text("\(value) seconds").tag(value)
+                    Text("\(value) seconds").monospacedDigit().tag(value)
                 }
             }
             Group {
                 Toggle("Haptics", systemImage: "iphone.radiowaves.left.and.right", isOn: setting(\.hapticsEnabled))
+                    .onChange(of: store.settings.hapticsEnabled) { _, isOn in
+                        if isOn { store.feedback.previewHaptics() }
+                    }
                 Toggle("Sounds", systemImage: "speaker.wave.2", isOn: setting(\.soundEnabled))
             }
             .tint(Theme.controlTint)
             if store.settings.soundEnabled {
-                Picker("Sound", systemImage: "music.note", selection: setting(\.soundStyle)) {
-                    ForEach(SoundStyle.allCases) { style in
-                        Text(style.title).tag(style)
+                HStack(spacing: 10) {
+                    Picker("Sound", systemImage: "music.note", selection: setting(\.soundStyle)) {
+                        ForEach(SoundStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
                     }
-                }
-                .onChange(of: store.settings.soundStyle) { _, style in
-                    store.feedback.preview(style)
-                }
-                Button("Play sound", systemImage: "play.circle") {
-                    store.feedback.preview(store.settings.soundStyle)
+                    .onChange(of: store.settings.soundStyle) { _, style in
+                        store.feedback.preview(style)
+                    }
+                    Button {
+                        store.feedback.preview(store.settings.soundStyle)
+                    } label: {
+                        Image(systemName: "play.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(Theme.accent)
+                            .frame(minWidth: 36, minHeight: 36)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Play sound")
                 }
             }
         } header: {
             Text("Countdown")
         } footer: {
-            Text("The last seconds of every rest are marked with a tap and a beep. Sounds play over your music and even in silent mode.")
+            Text(countdownFooter)
         }
+    }
+
+    private var countdownFooter: LocalizedStringKey {
+        if store.settings.countdownSeconds == 0 {
+            return "Countdown signals are off. You will still be alerted when your rest ends."
+        }
+        if store.settings.soundEnabled {
+            return "The last seconds of every rest are marked with a tap and a beep. Sounds play over your music and even in silent mode."
+        }
+        return "The last seconds of every rest are marked with haptics. Sounds are currently off."
     }
 
     private var duringRestSection: some View {
@@ -154,8 +143,17 @@ struct SettingsView: View {
                             openURL(url)
                         }
                     }
+                    .foregroundStyle(Theme.coralText)
                 }
                 Toggle("Live Activity", systemImage: "lock.iphone", isOn: setting(\.liveActivityEnabled))
+                if store.settings.liveActivityEnabled && liveActivitiesDisabled {
+                    Button("Allow Live Activities in Settings", systemImage: "exclamationmark.triangle") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                    .foregroundStyle(Theme.coralText)
+                }
             }
             .tint(Theme.controlTint)
         } header: {
@@ -190,6 +188,90 @@ struct SettingsView: View {
             set: { value in store.updateSettings { $0[keyPath: keyPath] = value } }
         )
     }
+}
+
+/// Dedicated sub-screen for managing quick timers and presets.
+struct ManageTimersView: View {
+    @Environment(TimerStore.self) private var store
+    @ScaledMetric(relativeTo: .body) private var pickerWidth: CGFloat = 110
+    @State private var editor: TimerEditorTarget?
+
+    var body: some View {
+        let isAtLimit = store.library.presets.count >= TimerLibrary.maxPresets
+        Form {
+            Section {
+                LabeledContent("Number of quick timers") {
+                    Picker("Number of quick timers", selection: librarySetting(\.quickTimerCount)) {
+                        Text(verbatim: "1").monospacedDigit().tag(1)
+                        Text(verbatim: "2").monospacedDigit().tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: min(pickerWidth, 160))
+                }
+
+                ForEach(Array(store.library.visibleQuickTimers.enumerated()), id: \.element.id) { index, preset in
+                    Button {
+                        editor = .quick(index)
+                    } label: {
+                        TimerRow(preset: preset, quickIndex: index)
+                    }
+                }
+            } header: {
+                Text("Quick timers")
+            } footer: {
+                Text("Quick timers are the big buttons on the start screen.")
+            }
+
+            Section {
+                if store.library.presets.isEmpty {
+                    Text("Add your usual rest times with +.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(store.library.presets) { preset in
+                        Button {
+                            editor = .preset(preset.id)
+                        } label: {
+                            TimerRow(preset: preset, quickIndex: nil)
+                        }
+                    }
+                    .onDelete { offsets in
+                        store.deletePresets(at: offsets)
+                    }
+                    .onMove { source, destination in
+                        store.updateLibrary { $0.presets.move(fromOffsets: source, toOffset: destination) }
+                    }
+                }
+
+                Button("Add timer", systemImage: "plus.circle.fill") {
+                    editor = .newPreset
+                }
+                .disabled(isAtLimit)
+            } header: {
+                HStack {
+                    Text("More timers")
+                    Spacer()
+                    if !store.library.presets.isEmpty {
+                        EditButton()
+                            .font(.subheadline.weight(.semibold))
+                            .textCase(nil)
+                            .frame(minHeight: 44)
+                    }
+                }
+            } footer: {
+                if isAtLimit {
+                    Text("Maximum of 12 timers reached.")
+                } else {
+                    Text("Timers you edit here also appear on your Apple Watch.")
+                }
+            }
+        }
+        .navigationTitle("Manage timers")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $editor) { target in
+            TimerEditorSheet(target: target)
+        }
+    }
 
     private func librarySetting<Value>(_ keyPath: WritableKeyPath<TimerLibrary, Value>) -> Binding<Value> {
         Binding(
@@ -207,6 +289,10 @@ private struct TimerRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if let quickIndex {
+                Image(systemName: "bolt.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
                 Group {
                     if preset.trimmedName.isEmpty {
                         Text("Quick timer \(quickIndex + 1)")
@@ -234,6 +320,20 @@ private struct TimerRow: View {
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
+                .accessibilityHidden(true)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+    }
+
+    private var spokenLabel: String {
+        let time = DurationFormat.spoken(preset.seconds)
+        if let quickIndex {
+            let title = preset.trimmedName.isEmpty
+                ? String(localized: "Quick timer \(quickIndex + 1)")
+                : preset.trimmedName
+            return "\(title), \(time)"
+        }
+        return preset.trimmedName.isEmpty ? time : "\(time), \(preset.trimmedName)"
     }
 }

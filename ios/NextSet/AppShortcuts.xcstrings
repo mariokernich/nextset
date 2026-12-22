@@ -21,6 +21,7 @@
             "state" : "new",
             "values" : [
               "End my rest in ${applicationName}",
+              "End rest in ${applicationName}",
               "End the rest in ${applicationName}",
               "Stop the rest timer in ${applicationName}",
               "Stop ${applicationName}"
@@ -37,6 +38,7 @@
             "state" : "translated",
             "values" : [
               "Starte eine Pause in ${applicationName}",
+              "Starte die Pause in ${applicationName}",
               "Starte meine Pause in ${applicationName}",
               "Starte ${slot} in ${applicationName}",
               "Starte einen Pausen-Timer in ${applicationName}",
@@ -50,6 +52,7 @@
             "state" : "new",
             "values" : [
               "Start a rest in ${applicationName}",
+              "Start rest in ${applicationName}",
               "Start my rest in ${applicationName}",
               "Start ${slot} in ${applicationName}",
               "Start a rest timer in ${applicationName}"

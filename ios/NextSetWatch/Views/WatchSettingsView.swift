@@ -2,14 +2,19 @@ import SwiftUI
 
 struct WatchSettingsView: View {
     @Environment(TimerStore.self) private var store
+    @Environment(WorkoutController.self) private var workout
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var notificationsDenied = false
+    @State private var statusTask: Task<Void, Never>?
 
     var body: some View {
+        let isAtLimit = store.library.presets.count >= TimerLibrary.maxPresets
         List {
             Section("Countdown") {
                 Picker("Signal during the last", selection: setting(\.countdownSeconds)) {
                     Text("Off").tag(0)
                     ForEach(FeedbackSettings.countdownOptions.filter { $0 > 0 }, id: \.self) { value in
-                        Text("\(value) seconds").tag(value)
+                        Text("\(value) seconds").monospacedDigit().tag(value)
                     }
                 }
                 Toggle("Haptics", isOn: setting(\.hapticsEnabled))
@@ -20,6 +25,35 @@ struct WatchSettingsView: View {
                             Text(style.title).tag(style)
                         }
                     }
+                    .onChange(of: store.settings.soundStyle) { _, style in
+                        store.feedback.preview(style)
+                    }
+                }
+            }
+
+            if workout.isAvailable {
+                Section {
+                    Toggle("Auto-start training", isOn: setting(\.autoStartTraining))
+                } header: {
+                    Text("Training")
+                } footer: {
+                    Text("Starts with your first rest and keeps NextSet running between your sets, so every countdown tap reaches your wrist.")
+                }
+            }
+
+            Section {
+                Toggle("Notify when rest is over", isOn: setting(\.notificationsEnabled))
+                    .onChange(of: store.settings.notificationsEnabled) { _, isOn in
+                        guard isOn else { return }
+                        Task {
+                            await RestNotifications.requestPermission()
+                            notificationsDenied = await RestNotifications.isDenied()
+                        }
+                    }
+                if store.settings.notificationsEnabled && notificationsDenied {
+                    Label("Allow notifications in Settings", systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.coral)
                 }
             }
 
@@ -39,9 +73,9 @@ struct WatchSettingsView: View {
                     }
                 }
                 .onDelete { offsets in
-                    store.updateLibrary { $0.presets.remove(atOffsets: offsets) }
+                    store.deletePresets(at: offsets)
                 }
-                if store.library.presets.count < TimerLibrary.maxPresets {
+                if !isAtLimit {
                     NavigationLink {
                         WatchTimerEditor(target: .newPreset)
                     } label: {
@@ -51,20 +85,37 @@ struct WatchSettingsView: View {
             } header: {
                 Text("Timers")
             } footer: {
-                Text("Timers sync with your iPhone.")
+                if isAtLimit {
+                    Text("Maximum of 12 timers reached.")
+                } else {
+                    Text("Timers sync with your iPhone.")
+                }
             }
 
             Section {
-                Toggle("Notify when rest is over", isOn: setting(\.notificationsEnabled))
+                if DiagnosticsLog.shared.isEnabled {
+                    NavigationLink {
+                        DiagnosticsView()
+                    } label: {
+                        Label(String("Diagnostics (TestFlight)"), systemImage: "waveform.path.ecg")
+                    }
+                }
             } footer: {
                 Text(verbatim: "NextSet \(Bundle.main.shortVersion) · Rest. Set. Go.")
             }
-
-            if DiagnosticsLog.isEnabled {
-                DiagnosticsSection()
-            }
         }
         .navigationTitle("Settings")
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            statusTask?.cancel()
+            guard phase == .active else { return }
+            statusTask = Task {
+                notificationsDenied = await RestNotifications.isDenied()
+            }
+        }
+        .onDisappear {
+            statusTask?.cancel()
+            statusTask = nil
+        }
     }
 
     private func setting<Value>(_ keyPath: WritableKeyPath<FeedbackSettings, Value>) -> Binding<Value> {
@@ -84,15 +135,24 @@ private struct WatchTimerRow: View {
             if isQuick {
                 Image(systemName: "bolt.fill")
                     .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
             }
             Text(verbatim: DurationFormat.clock(preset.seconds))
                 .font(.body.weight(.semibold).monospacedDigit())
+                .layoutPriority(1)
             if !preset.trimmedName.isEmpty {
                 Text(verbatim: preset.trimmedName)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+    }
+
+    private var spokenLabel: String {
+        let time = DurationFormat.spoken(preset.seconds)
+        return preset.trimmedName.isEmpty ? time : "\(time), \(preset.trimmedName)"
     }
 }
 
@@ -104,33 +164,51 @@ struct WatchTimerEditor: View {
 
     @State private var seconds = 60
     @State private var loaded = false
+    @State private var showsDeleteConfirm = false
 
     var body: some View {
-        DurationPicker(seconds: $seconds)
-            .navigationTitle(Text(verbatim: DurationFormat.clock(seconds)))
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark") {
-                        let name = store.library.timer(for: target)?.name ?? ""
-                        store.updateLibrary { $0.save(seconds: seconds, name: name, for: target) }
-                        dismiss()
-                    }
+        VStack(spacing: 4) {
+            DurationPicker(seconds: $seconds)
+            if case .preset = target {
+                Button("Delete timer", role: .destructive) {
+                    showsDeleteConfirm = true
+                }
+                .font(.footnote)
+            }
+        }
+        .navigationTitle(Text(verbatim: DurationFormat.clock(seconds)))
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save", systemImage: "checkmark") {
+                    let name = store.library.timer(for: target)?.name ?? ""
+                    store.updateLibrary { $0.save(seconds: seconds, name: name, for: target) }
+                    dismiss()
                 }
             }
-            .onAppear {
-                guard !loaded else { return }
-                loaded = true
-                seconds = store.library.timer(for: target)?.seconds ?? 60
+        }
+        .confirmationDialog("Delete timer?", isPresented: $showsDeleteConfirm, titleVisibility: .visible) {
+            Button("Delete timer", role: .destructive) {
+                if case .preset(let id) = target {
+                    store.deletePreset(id: id)
+                }
+                dismiss()
             }
+            Button("Cancel", role: .cancel) {}
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            seconds = store.library.timer(for: target)?.seconds ?? 60
+        }
     }
 }
 
 /// TestFlight only: the countdown events of the last rests, newest first.
-private struct DiagnosticsSection: View {
+private struct DiagnosticsView: View {
     private let log = DiagnosticsLog.shared
 
     var body: some View {
-        Section {
+        List {
             ForEach(Array(log.entries.reversed().enumerated()), id: \.offset) { _, entry in
                 Text(verbatim: entry)
                     .font(.system(size: 11).monospacedDigit())
@@ -140,8 +218,7 @@ private struct DiagnosticsSection: View {
             } label: {
                 Text(verbatim: "Clear")
             }
-        } header: {
-            Text(verbatim: "Diagnostics (TestFlight)")
         }
+        .navigationTitle(Text(verbatim: "Diagnostics"))
     }
 }

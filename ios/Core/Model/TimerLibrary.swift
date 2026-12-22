@@ -5,6 +5,9 @@ import Foundation
 /// The library is synced between iPhone and Apple Watch; the newest
 /// `modifiedAt` wins.
 struct TimerLibrary: Codable, Equatable, Sendable {
+    static let currentSchemaVersion = 1
+
+    var schemaVersion: Int
     /// Always holds two entries so the second one survives while hidden.
     var quickTimers: [RestPreset]
     /// How many quick timers are shown (1 or 2).
@@ -13,6 +16,29 @@ struct TimerLibrary: Codable, Equatable, Sendable {
     var modifiedAt: Date
 
     static let maxPresets = 12
+
+    init(
+        quickTimers: [RestPreset],
+        quickTimerCount: Int,
+        presets: [RestPreset],
+        modifiedAt: Date,
+        schemaVersion: Int = TimerLibrary.currentSchemaVersion
+    ) {
+        self.schemaVersion = schemaVersion
+        self.quickTimers = quickTimers
+        self.quickTimerCount = quickTimerCount
+        self.presets = presets
+        self.modifiedAt = modifiedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        quickTimers = try container.decode([RestPreset].self, forKey: .quickTimers)
+        quickTimerCount = try container.decode(Int.self, forKey: .quickTimerCount)
+        presets = try container.decode([RestPreset].self, forKey: .presets)
+        modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
+    }
 
     static let standard = TimerLibrary(
         quickTimers: [RestPreset(seconds: 90), RestPreset(seconds: 180)],
@@ -37,6 +63,7 @@ struct TimerLibrary: Codable, Equatable, Sendable {
     /// Repairs data that may come from an older version or a bad sync payload.
     func normalized() -> TimerLibrary {
         var copy = self
+        copy.schemaVersion = max(1, copy.schemaVersion)
         let defaults = TimerLibrary.standard.quickTimers
         while copy.quickTimers.count < 2 {
             copy.quickTimers.append(defaults[copy.quickTimers.count])
@@ -44,8 +71,15 @@ struct TimerLibrary: Codable, Equatable, Sendable {
         copy.quickTimers = Array(copy.quickTimers.prefix(2))
         copy.quickTimerCount = min(max(copy.quickTimerCount, 1), 2)
         copy.presets = Array(copy.presets.prefix(Self.maxPresets))
-        copy.quickTimers = copy.quickTimers.map { RestPreset(id: $0.id, seconds: $0.seconds, name: $0.name) }
-        copy.presets = copy.presets.map { RestPreset(id: $0.id, seconds: $0.seconds, name: $0.name) }
+
+        var seenIDs = Set<UUID>()
+        func uniquePreset(_ preset: RestPreset) -> RestPreset {
+            let id = seenIDs.insert(preset.id).inserted ? preset.id : UUID()
+            return RestPreset(id: id, seconds: preset.seconds, name: preset.name)
+        }
+
+        copy.quickTimers = copy.quickTimers.map(uniquePreset)
+        copy.presets = copy.presets.map(uniquePreset)
         return copy
     }
 }

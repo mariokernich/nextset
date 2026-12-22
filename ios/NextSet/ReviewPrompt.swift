@@ -16,14 +16,17 @@ enum ReviewPrompt {
         static let askedVersion = "review.askedVersion"
     }
 
-    private static var defaults: UserDefaults { .standard }
-
-    static func restDidFinish() {
+    static func restDidFinish(defaults: UserDefaults = .standard) {
         defaults.set(defaults.integer(forKey: Key.finishedRests) + 1, forKey: Key.finishedRests)
     }
 
     /// Whether to ask now. Records the first use on the first call.
-    static func isDue(timer: RestTimerState, now: Date = .now) -> Bool {
+    static func isDue(
+        timer: RestTimerState,
+        now: Date = .now,
+        defaults: UserDefaults = .standard,
+        version: String = Bundle.main.shortVersion
+    ) -> Bool {
         let firstUse = defaults.object(forKey: Key.firstUse) as? Date ?? {
             defaults.set(now, forKey: Key.firstUse)
             return now
@@ -32,10 +35,10 @@ enum ReviewPrompt {
         return timer.phase == .idle
             && days >= Double(requiredDays)
             && defaults.integer(forKey: Key.finishedRests) >= requiredRests
-            && defaults.string(forKey: Key.askedVersion) != Bundle.main.shortVersion
+            && defaults.string(forKey: Key.askedVersion) != version
     }
 
-    static func didAsk() {
-        defaults.set(Bundle.main.shortVersion, forKey: Key.askedVersion)
+    static func didAsk(defaults: UserDefaults = .standard, version: String = Bundle.main.shortVersion) {
+        defaults.set(version, forKey: Key.askedVersion)
     }
 }

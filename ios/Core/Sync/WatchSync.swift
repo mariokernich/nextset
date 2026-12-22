@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import WatchConnectivity
 
 /// Keeps iPhone and Apple Watch in step: the timer library and the running rest.
@@ -17,14 +18,26 @@ import WatchConnectivity
 /// notification, so the iPhone leaves that one out (see `announceAlert`).
 @MainActor
 final class WatchSync: NSObject {
+    private static let logger = Logger(subsystem: "com.mariokernich.nextset", category: "WatchSync")
+
     private nonisolated static let libraryKey = "library"
     private nonisolated static let timerKey = "timer"
     private nonisolated static let requestKey = "requestLibrary"
     private nonisolated static let alertKey = "alertEnd"
+    private nonisolated static let alertModifiedKey = "alertModifiedAt"
 
     private weak var store: TimerStore?
     /// The end of the rest this device announces itself (watch only).
     private var alertEnd: Date?
+    private var alertModifiedAt: Date = .distantPast
+    /// Latest received remote alert timestamp so a stale applicationContext never clears a newer alert.
+    private(set) var remoteAlertModifiedAt: Date = .distantPast
+    /// Cached encoded library bytes so rapid ±15 s ticks don't re-encode the whole library.
+    private var cachedLibraryModifiedAt: Date = .distantPast
+    private var cachedLibraryData: Data?
+    /// Debounces rapid ±15 s adjustments while sending phase changes immediately.
+    private var pendingTimerSend: Task<Void, Never>?
+    private var lastSentPhase: RestTimerState.Phase?
     /// Called with the end of the rest the other device announces, or `nil`.
     var alertEndDidChangeRemotely: (@MainActor (Date?) -> Void)?
 
@@ -34,7 +47,7 @@ final class WatchSync: NSObject {
             self?.updateContext()
         }
         store.timerDidChangeLocally = { [weak self] timer in
-            self?.send(timer)
+            self?.scheduleTimerSend(timer)
         }
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
@@ -52,22 +65,59 @@ final class WatchSync: NSObject {
         return true
     }
 
+    private func encodedLibrary(from store: TimerStore) -> Data? {
+        guard store.library.modifiedAt > .distantPast else { return nil }
+        if cachedLibraryModifiedAt == store.library.modifiedAt, let cachedLibraryData {
+            return cachedLibraryData
+        }
+        guard let data = try? JSONEncoder().encode(store.library) else { return nil }
+        cachedLibraryModifiedAt = store.library.modifiedAt
+        cachedLibraryData = data
+        return data
+    }
+
     /// Replaces the application context with the current timers and rest.
     /// Called again once the session is activated.
     private func updateContext() {
         guard canSend, let store else { return }
         var context: [String: Any] = [:]
-        if store.library.modifiedAt > .distantPast, let data = try? JSONEncoder().encode(store.library) {
+        if let data = encodedLibrary(from: store) {
             context[Self.libraryKey] = data
         }
         if store.timerModifiedAt > .distantPast, let data = try? JSONEncoder().encode(store.sharedTimer) {
             context[Self.timerKey] = data
         }
         #if os(watchOS)
-        context[Self.alertKey] = Self.encode(alertEnd)
+        if alertModifiedAt > .distantPast {
+            context[Self.alertKey] = Self.encode(alertEnd)
+            context[Self.alertModifiedKey] = alertModifiedAt.timeIntervalSince1970
+        }
         #endif
         guard !context.isEmpty else { return }
-        try? WCSession.default.updateApplicationContext(context)
+        do {
+            try WCSession.default.updateApplicationContext(context)
+        } catch {
+            Self.logger.debug("updateApplicationContext failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func scheduleTimerSend(_ timer: SharedTimer) {
+        pendingTimerSend?.cancel()
+        let phaseChanged = lastSentPhase != timer.timer.phase
+        lastSentPhase = timer.timer.phase
+        if phaseChanged {
+            send(timer)
+            return
+        }
+        // Coalesce rapid ±15 s taps into one Bluetooth message + context write.
+        pendingTimerSend = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+            } catch {
+                return
+            }
+            self?.send(timer)
+        }
     }
 
     private func send(_ timer: SharedTimer) {
@@ -75,7 +125,9 @@ final class WatchSync: NSObject {
         guard canSend, WCSession.default.isReachable,
               let data = try? JSONEncoder().encode(timer) else { return }
         // Without a reply handler: the context above covers a failed delivery.
-        WCSession.default.sendMessage([Self.timerKey: data], replyHandler: nil, errorHandler: nil)
+        WCSession.default.sendMessage([Self.timerKey: data], replyHandler: nil) { error in
+            Self.logger.debug("sendMessage(timer) failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Tells the other device that this one announces the end of the rest
@@ -83,9 +135,16 @@ final class WatchSync: NSObject {
     func announceAlert(end: Date?) {
         guard end != alertEnd else { return }
         alertEnd = end
+        alertModifiedAt = max(.now, alertModifiedAt.addingTimeInterval(0.001))
         updateContext()
         guard canSend, WCSession.default.isReachable else { return }
-        WCSession.default.sendMessage([Self.alertKey: Self.encode(end)], replyHandler: nil, errorHandler: nil)
+        let payload: [String: Any] = [
+            Self.alertKey: Self.encode(end),
+            Self.alertModifiedKey: alertModifiedAt.timeIntervalSince1970,
+        ]
+        WCSession.default.sendMessage(payload, replyHandler: nil) { error in
+            Self.logger.debug("sendMessage(alert) failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Property lists have no optional: no rest is 0.
@@ -101,7 +160,8 @@ final class WatchSync: NSObject {
         requestLibraryIfUntouched()
     }
 
-    private func receive(_ payload: [String: Any]) {
+    /// Internal so unit tests can verify alert timestamp ordering and payload decoding.
+    func receive(_ payload: [String: Any]) {
         let decoder = JSONDecoder()
         if let data = payload[Self.libraryKey] as? Data,
            let library = try? decoder.decode(TimerLibrary.self, from: data) {
@@ -112,6 +172,15 @@ final class WatchSync: NSObject {
             store?.applyRemoteTimer(timer)
         }
         if let value = payload[Self.alertKey] as? Double {
+            let incomingTimestamp: Date
+            if let modified = payload[Self.alertModifiedKey] as? Double, modified > 0 {
+                incomingTimestamp = Date(timeIntervalSince1970: modified)
+            } else {
+                // Legacy watch build without alertModifiedAt: only accept if we haven't seen a newer stamped alert.
+                incomingTimestamp = remoteAlertModifiedAt == .distantPast ? .now : .distantPast
+            }
+            guard incomingTimestamp >= remoteAlertModifiedAt else { return }
+            remoteAlertModifiedAt = incomingTimestamp
             alertEndDidChangeRemotely?(value > 0 ? Date(timeIntervalSince1970: value) : nil)
         }
     }
@@ -127,13 +196,14 @@ final class WatchSync: NSObject {
             Task { @MainActor in
                 self?.receive([Self.libraryKey: data])
             }
-        }, errorHandler: nil)
+        }, errorHandler: { error in
+            Self.logger.debug("requestLibraryIfUntouched failed: \(error.localizedDescription, privacy: .public)")
+        })
     }
 
     /// The reply to `requestLibraryIfUntouched()`: the timers, if they were ever edited.
     private func libraryReply() -> [String: Any] {
-        guard let library = store?.library, library.modifiedAt > .distantPast,
-              let data = try? JSONEncoder().encode(library) else { return [:] }
+        guard let store, let data = encodedLibrary(from: store) else { return [:] }
         return [Self.libraryKey: data]
     }
 }
@@ -144,6 +214,9 @@ extension WatchSync: WCSessionDelegate {
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: Error?
     ) {
+        if let error {
+            Self.logger.error("WCSession activation failed: \(error.localizedDescription, privacy: .public)")
+        }
         guard activationState == .activated else { return }
         let context = Payload(session.receivedApplicationContext)
         Task { @MainActor in
@@ -181,6 +254,7 @@ extension WatchSync: WCSessionDelegate {
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         Task { @MainActor in
+            self.updateContext()
             self.requestLibraryIfUntouched()
         }
     }

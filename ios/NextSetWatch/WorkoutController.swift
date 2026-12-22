@@ -1,5 +1,6 @@
 import HealthKit
 import Observation
+import OSLog
 
 /// Training mode: a strength training workout session for the whole workout.
 ///
@@ -10,7 +11,9 @@ import Observation
 @MainActor
 @Observable
 final class WorkoutController: NSObject {
-    /// Ends a forgotten training after this long without a rest.
+    private static let logger = Logger(subsystem: "com.mariokernich.nextset", category: "WorkoutController")
+
+    /// Ends a forgotten training after this long without a running rest.
     static let idleLimit: Duration = .seconds(30 * 60)
 
     private(set) var isActive = false {
@@ -21,8 +24,10 @@ final class WorkoutController: NSObject {
     /// Called when the training starts or ends.
     @ObservationIgnored var activeDidChange: (@MainActor () -> Void)?
     private(set) var isStarting = false
-    /// Shown below the button when the training could not start.
+    /// Shown when the training could not start.
     private(set) var problem: LocalizedStringResource?
+    /// Prevents auto-start from endlessly retrying after user cancellation or denied HealthKit access.
+    private(set) var autoStartSuppressed = false
 
     @ObservationIgnored private let healthStore = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
@@ -33,17 +38,25 @@ final class WorkoutController: NSObject {
         HKHealthStore.isHealthDataAvailable()
     }
 
-    func start() async {
+    var shouldAutoStart: Bool {
+        isAvailable && !isActive && !isStarting && !autoStartSuppressed
+    }
+
+    func start(manual: Bool = false) async {
         guard session == nil, !isStarting, isAvailable else { return }
+        if manual {
+            autoStartSuppressed = false
+        }
         isStarting = true
         problem = nil
-        defer { isStarting = false }
         do {
             // A workout session needs permission to write workouts, even though
             // none is saved.
             try await healthStore.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [])
             guard healthStore.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else {
                 problem = "Allow NextSet to write workouts in the Health settings."
+                autoStartSuppressed = true
+                isStarting = false
                 return
             }
             let configuration = HKWorkoutConfiguration()
@@ -52,26 +65,58 @@ final class WorkoutController: NSObject {
             let session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
             session.delegate = self
             self.session = session
+            session.prepare()
             session.startActivity(with: .now)
-            isActive = true
-            timerDidChange(isResting: isResting)
+            // `isActive` flips to `true` only once the delegate reports `.running`,
+            // keeping the extended runtime fallback alive until then.
         } catch {
+            Self.logger.error("Failed to start workout session: \(error.localizedDescription, privacy: .public)")
             problem = "Training could not be started."
+            autoStartSuppressed = true
             session = nil
             isActive = false
+            isStarting = false
         }
     }
 
-    func end() {
+    func end(manual: Bool = false) {
+        if manual {
+            autoStartSuppressed = true
+        }
         idleTask?.cancel()
-        guard let session else { return }
+        idleTask = nil
+        guard let session else {
+            isActive = false
+            isStarting = false
+            return
+        }
         session.end()
     }
 
-    /// Restarts the countdown to the automatic end while no rest is running.
+    /// Re-attaches to a workout session after an unexpected app crash or termination.
+    func recoverActiveWorkout() {
+        guard isAvailable else { return }
+        Task {
+            do {
+                if let recovered = try await healthStore.recoverActiveWorkoutSession() {
+                    recovered.delegate = self
+                    self.session = recovered
+                    self.isStarting = false
+                    self.isActive = recovered.state == .running
+                    self.timerDidChange(isResting: self.isResting)
+                    Self.logger.info("Recovered active workout session")
+                }
+            } catch {
+                Self.logger.error("Workout recovery failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Restarts the countdown to the automatic end while no rest is actively running.
     func timerDidChange(isResting: Bool) {
         self.isResting = isResting
         idleTask?.cancel()
+        idleTask = nil
         guard isActive, !isResting else { return }
         idleTask = Task { [weak self] in
             do {
@@ -79,15 +124,27 @@ final class WorkoutController: NSObject {
             } catch {
                 return
             }
-            self?.end()
+            self?.end(manual: false)
         }
     }
 
-    private func sessionDidEnd(_ ended: HKWorkoutSession) {
+    private func sessionDidStart(_ started: HKWorkoutSession) {
+        guard started === session else { return }
+        isStarting = false
+        isActive = true
+        timerDidChange(isResting: isResting)
+    }
+
+    private func sessionDidEnd(_ ended: HKWorkoutSession, failed: Bool) {
         guard ended === session else { return }
         session = nil
+        isStarting = false
         isActive = false
         idleTask?.cancel()
+        idleTask = nil
+        if failed {
+            autoStartSuppressed = true
+        }
     }
 }
 
@@ -98,21 +155,28 @@ extension WorkoutController: HKWorkoutSessionDelegate {
         from fromState: HKWorkoutSessionState,
         date: Date
     ) {
+        let box = SessionBox(workoutSession)
+        if toState == .running {
+            Task { @MainActor in
+                self.sessionDidStart(box.value)
+            }
+            return
+        }
         if toState == .stopped {
             // Stopped by the system, e.g. for another workout app.
             workoutSession.end()
         }
         guard toState == .ended else { return }
-        let session = SessionBox(workoutSession)
         Task { @MainActor in
-            self.sessionDidEnd(session.value)
+            self.sessionDidEnd(box.value, failed: false)
         }
     }
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
-        let session = SessionBox(workoutSession)
+        Self.logger.error("Workout session failed: \(error.localizedDescription, privacy: .public)")
+        let box = SessionBox(workoutSession)
         Task { @MainActor in
-            self.sessionDidEnd(session.value)
+            self.sessionDidEnd(box.value, failed: true)
         }
     }
 }

@@ -4,18 +4,27 @@ import SwiftUI
 struct TimerEditorSheet: View {
     @Environment(TimerStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let target: TimerEditorTarget
 
     @State private var seconds = 60
     @State private var name = ""
+    @State private var initialSeconds = 60
+    @State private var initialName = ""
     @State private var loaded = false
+    @State private var showsDiscardConfirm = false
+    @State private var showsDeleteConfirm = false
+
+    private var isDirty: Bool {
+        seconds != initialSeconds || RestPreset.sanitizeName(name) != RestPreset.sanitizeName(initialName)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     DurationPicker(seconds: $seconds)
-                        .frame(height: 170)
+                        .frame(minHeight: 160, idealHeight: 180)
                 } header: {
                     Text(verbatim: DurationFormat.clock(seconds))
                         .font(.system(size: 40, weight: .semibold, design: .rounded))
@@ -23,13 +32,18 @@ struct TimerEditorSheet: View {
                         .foregroundStyle(Theme.accentText)
                         .frame(maxWidth: .infinity)
                         .textCase(nil)
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: seconds)
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .animation(reduceMotion ? nil : .snappy, value: seconds)
                 }
 
                 Section {
                     TextField("Name (optional)", text: $name)
                         .textInputAutocapitalization(.words)
+                        .onChange(of: name) { _, value in
+                            if value.count > RestPreset.maxNameLength {
+                                name = String(value.prefix(RestPreset.maxNameLength))
+                            }
+                        }
                 } footer: {
                     Text("For example the exercise, like “Squats”.")
                 }
@@ -37,8 +51,7 @@ struct TimerEditorSheet: View {
                 if case .preset = target {
                     Section {
                         Button("Delete timer", role: .destructive) {
-                            store.updateLibrary { $0.delete(target) }
-                            dismiss()
+                            showsDeleteConfirm = true
                         }
                     }
                 }
@@ -48,7 +61,11 @@ struct TimerEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark", role: .cancel) {
-                        dismiss()
+                        if isDirty {
+                            showsDiscardConfirm = true
+                        } else {
+                            dismiss()
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -59,8 +76,24 @@ struct TimerEditorSheet: View {
                     .tint(Theme.controlTint)
                 }
             }
+            .confirmationDialog("Discard changes?", isPresented: $showsDiscardConfirm, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) {
+                    dismiss()
+                }
+                Button("Keep editing", role: .cancel) {}
+            }
+            .confirmationDialog("Delete timer?", isPresented: $showsDeleteConfirm, titleVisibility: .visible) {
+                Button("Delete timer", role: .destructive) {
+                    if case .preset(let id) = target {
+                        store.deletePreset(id: id)
+                    }
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            }
             .onAppear(perform: load)
         }
+        .interactiveDismissDisabled(isDirty)
         .presentationDetents([.large])
     }
 
@@ -78,6 +111,11 @@ struct TimerEditorSheet: View {
         if let timer = store.library.timer(for: target) {
             seconds = timer.seconds
             name = timer.name
+            initialSeconds = timer.seconds
+            initialName = timer.name
+        } else {
+            initialSeconds = seconds
+            initialName = name
         }
     }
 

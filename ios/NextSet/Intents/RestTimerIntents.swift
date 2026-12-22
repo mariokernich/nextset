@@ -19,6 +19,17 @@ enum QuickTimerSlot: String, AppEnum {
     }
 }
 
+enum RestIntentError: Swift.Error, CustomLocalizedStringResourceConvertible {
+    case quickTimerDisabled
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .quickTimerDisabled:
+            "Quick Timer 2 is currently hidden in NextSet Settings."
+        }
+    }
+}
+
 struct StartQuickTimerIntent: AppIntent {
     static let title: LocalizedStringResource = "Start Quick Timer"
     static let description = IntentDescription("Starts one of your quick rest timers.")
@@ -30,7 +41,10 @@ struct StartQuickTimerIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         let store = AppModel.shared.store
-        store.start(store.library.quickTimers[slot.index])
+        guard store.library.visibleQuickTimers.indices.contains(slot.index) else {
+            throw RestIntentError.quickTimerDisabled
+        }
+        store.start(store.library.visibleQuickTimers[slot.index])
         return .result()
     }
 }
@@ -40,7 +54,7 @@ struct StartRestIntent: AppIntent {
     static let description = IntentDescription("Starts a rest timer with any duration.")
     static let supportedModes: IntentModes = .foreground
 
-    @Parameter(title: "Seconds", default: 90)
+    @Parameter(title: "Seconds", default: 90, controlStyle: .field, inclusiveRange: (5, 3600))
     var seconds: Int
 
     @MainActor
@@ -70,6 +84,7 @@ struct NextSetShortcuts: AppShortcutsProvider {
             intent: StartQuickTimerIntent(),
             phrases: [
                 "Start a rest in \(.applicationName)",
+                "Start rest in \(.applicationName)",
                 "Start my rest in \(.applicationName)",
                 "Start \(\.$slot) in \(.applicationName)",
                 "Start a rest timer in \(.applicationName)",
@@ -81,6 +96,7 @@ struct NextSetShortcuts: AppShortcutsProvider {
             intent: EndRestIntent(),
             phrases: [
                 "End my rest in \(.applicationName)",
+                "End rest in \(.applicationName)",
                 "End the rest in \(.applicationName)",
                 "Stop the rest timer in \(.applicationName)",
                 "Stop \(.applicationName)",

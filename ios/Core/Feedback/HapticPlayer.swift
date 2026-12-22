@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 enum HapticPattern {
     /// A rest was started.
@@ -14,40 +15,61 @@ import WatchKit
 
 @MainActor
 final class HapticPlayer {
-    func play(_ pattern: HapticPattern) {
+    private var finishTask: Task<Void, Never>?
+
+    func play(_ pattern: HapticPattern, soundPlaying: Bool = true) {
         let device = WKInterfaceDevice.current()
         switch pattern {
         case .start:
+            stop()
             device.play(.start)
         case .tick:
             device.play(.directionDown)
         case .finish:
+            stop()
             device.play(.notification)
-            // A second pulse makes the end unmistakable on the wrist. It comes
-            // after the longest end sound: while a sound plays, watchOS holds
-            // back the app's haptics.
-            Task {
-                try? await Task.sleep(for: .milliseconds(1_800))
+            // A second pulse makes the end unmistakable on the wrist. When a
+            // sound plays, wait until it ends because watchOS holds back
+            // haptics while the audio session is active.
+            let delayMs = soundPlaying ? 1_800 : 450
+            finishTask = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: .milliseconds(delayMs))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
                 device.play(.notification)
+                self?.finishTask = nil
             }
         }
+    }
+
+    func stop() {
+        finishTask?.cancel()
+        finishTask = nil
     }
 }
 
 #else
 import CoreHaptics
+import UIKit
 
 /// Custom Core Haptics patterns: much stronger than the standard feedback
 /// generators, so they are noticeable even with the phone on a bench.
 @MainActor
 final class HapticPlayer {
+    private static let logger = Logger(subsystem: "com.mariokernich.nextset", category: "HapticPlayer")
+
     private let supportsHaptics = CHHapticEngine.capabilitiesForHardware().supportsHaptics
     private var engine: CHHapticEngine?
 
-    func play(_ pattern: HapticPattern) {
+    func play(_ pattern: HapticPattern, soundPlaying: Bool = true) {
         guard supportsHaptics else { return }
-        playCoreHaptics(events(for: pattern))
+        playCoreHaptics(events(for: pattern), allowRetry: true)
     }
+
+    func stop() {}
 
     private func events(for pattern: HapticPattern) -> [CHHapticEvent] {
         switch pattern {
@@ -85,14 +107,18 @@ final class HapticPlayer {
         )
     }
 
-    private func playCoreHaptics(_ events: [CHHapticEvent]) {
+    private func playCoreHaptics(_ events: [CHHapticEvent], allowRetry: Bool) {
         do {
             let engine = try runningEngine()
             let player = try engine.makePlayer(with: CHHapticPattern(events: events, parameters: []))
             try player.start(atTime: CHHapticTimeImmediate)
         } catch {
-            // Recreate the engine on the next attempt.
-            self.engine = nil
+            Self.logger.debug("Core Haptics play failed (retry=\(allowRetry, privacy: .public)): \(error.localizedDescription, privacy: .public)")
+            engine = nil
+            // Retry once with a fresh engine so an audio interruption doesn't drop the finish cue.
+            if allowRetry {
+                playCoreHaptics(events, allowRetry: false)
+            }
         }
     }
 
@@ -104,8 +130,23 @@ final class HapticPlayer {
         let engine = try CHHapticEngine()
         engine.playsHapticsOnly = true
         engine.isAutoShutdownEnabled = true
-        engine.resetHandler = { [weak engine] in
-            try? engine?.start()
+        engine.stoppedHandler = { [weak self] _ in
+            Task { @MainActor in
+                self?.engine = nil
+            }
+        }
+        engine.resetHandler = { [weak self] in
+            Task { @MainActor in
+                guard let self, UIApplication.shared.applicationState == .active else {
+                    self?.engine = nil
+                    return
+                }
+                do {
+                    try self.engine?.start()
+                } catch {
+                    self.engine = nil
+                }
+            }
         }
         try engine.start()
         self.engine = engine

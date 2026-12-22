@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Progress ring that empties clockwise from twelve o'clock.
 struct TimerRing: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     /// Remaining fraction, 1 = full.
     var progress: Double
     var tint: Color = Theme.accent
@@ -19,7 +21,10 @@ struct TimerRing: View {
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .shadow(color: glow ? tint.opacity(0.3) : .clear, radius: lineWidth * 0.5)
+                .shadow(
+                    color: (glow && !reduceTransparency) ? tint.opacity(0.28) : .clear,
+                    radius: lineWidth * 0.4
+                )
         }
         .padding(lineWidth / 2)
     }

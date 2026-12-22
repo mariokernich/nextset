@@ -1,7 +1,17 @@
 import SwiftUI
+import WatchKit
+
+final class WatchAppDelegate: NSObject, WKApplicationDelegate {
+    func handleActiveWorkoutRecovery() {
+        Task { @MainActor in
+            WatchModel.shared.workout.recoverActiveWorkout()
+        }
+    }
+}
 
 @main
 struct NextSetWatchApp: App {
+    @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
     private let model = WatchModel.shared
 
@@ -48,10 +58,9 @@ final class WatchModel {
         services.alertDidChange = { [sync] end in
             sync.announceAlert(end: end)
         }
-        if DiagnosticsLog.isEnabled {
-            store.eventDidHappen = { [services] event in
-                DiagnosticsLog.shared.add("\(event) · \(services.stateSummary)")
-            }
+        DiagnosticsLog.shared.refreshEnvironment()
+        store.eventDidHappen = { [services] event in
+            DiagnosticsLog.shared.add("\(event) · \(services.stateSummary)")
         }
         sync.start(with: store)
     }
