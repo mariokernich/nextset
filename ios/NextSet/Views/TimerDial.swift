@@ -170,7 +170,9 @@ private struct DialFaceContent: View {
             .textCase(.uppercase)
             .foregroundStyle(inCountdown ? Theme.coralText : (timer.phase == .finished ? Theme.accentText : Theme.secondaryText))
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
+            .minimumScaleFactor(0.6)
+            // The circle is narrower up here than at the digits.
+            .padding(.horizontal, diameter * 0.06)
 
             mainText
                 .foregroundStyle(timer.phase == .finished ? Theme.accent : (inCountdown ? Theme.countdown : .primary))

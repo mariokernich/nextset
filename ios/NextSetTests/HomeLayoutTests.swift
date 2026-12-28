@@ -8,6 +8,8 @@ struct HomeLayoutTests {
         #expect(HomeLayout(size: CGSize(width: 393, height: 760), fold: nil) == .stacked)
         #expect(HomeLayout(size: CGSize(width: 669, height: 880), fold: nil) == .stacked)
         #expect(HomeLayout(size: CGSize(width: 870, height: 600), fold: nil) == .columns)
+        // Closed iPhone Duo on its side.
+        #expect(HomeLayout(size: CGSize(width: 580, height: 390), fold: nil) == .columns)
         // Narrow window that is wider than tall.
         #expect(HomeLayout(size: CGSize(width: 500, height: 400), fold: nil) == .stacked)
     }

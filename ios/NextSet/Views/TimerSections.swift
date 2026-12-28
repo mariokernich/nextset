@@ -78,6 +78,7 @@ private struct QuickTimerLabel: View {
                 }
                 .foregroundStyle(isCurrent ? Color.primary : Theme.secondaryText)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
             .font(.footnote.weight(.semibold))
 

@@ -18,6 +18,10 @@ enum HomeLayout: Equatable {
     /// Smallest half that still has room for the dial or the controls.
     private static let minimumHalf: CGFloat = 200
 
+    /// Two columns fit from here on: the closed iPhone Duo on its side leaves
+    /// a little under 600 points next to its status bar.
+    private static let minimumColumnsWidth: CGFloat = 540
+
     /// - Parameters:
     ///   - size: The space of the main screen.
     ///   - fold: The part of that space the fold takes up while the device is
@@ -35,7 +39,7 @@ enum HomeLayout: Equatable {
                 return
             }
         }
-        self = size.width >= 600 && size.width > size.height ? .columns : .stacked
+        self = size.width >= Self.minimumColumnsWidth && size.width > size.height ? .columns : .stacked
     }
 }
 
