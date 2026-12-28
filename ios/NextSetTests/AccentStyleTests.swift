@@ -29,6 +29,9 @@ struct AccentStyleTests {
         #expect(Self.contrast(style.text.light, lightSurface) >= 4.5)
         #expect(Self.contrast(style.text.light, 0xFFFFFF) >= 4.5)
         #expect(Self.contrast(style.text.dark, 0x171614) >= 4.5)
+        // "Undo" on the banner, whose background is inverted.
+        #expect(Self.contrast(style.text.light, 0xEFEEEB) >= 4.5)
+        #expect(Self.contrast(style.text.dark, 0x1E1D1B) >= 4.5)
         // White symbols on switches and confirm buttons.
         #expect(Self.contrast(style.control.light, 0xFFFFFF) >= 4.5)
         #expect(Self.contrast(style.control.dark, 0xFFFFFF) >= 4.5)

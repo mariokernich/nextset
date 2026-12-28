@@ -320,7 +320,7 @@ private struct UndoBanner: View {
             Spacer(minLength: 8)
             Button("Undo", action: onUndo)
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(Theme.brandOnAccentStrong)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

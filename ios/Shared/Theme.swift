@@ -25,6 +25,11 @@ enum Theme {
     static var brand: Color { AccentTheme.shared.style.base.color }
     /// WCAG AA variant for small text (overtime, badges, links) and white-on-brand surfaces in light mode.
     static var brandText: Color { AccentTheme.shared.style.text.color }
+    /// Text on `accentStrong`, which is dark in light mode and the other way round.
+    static var brandOnAccentStrong: Color {
+        let tone = AccentTheme.shared.style.text
+        return .adaptive(light: tone.dark, dark: tone.light)
+    }
     /// Foreground over `brandText` surfaces: white in light, dark ink in dark mode.
     static let onBrand = Color.adaptive(light: 0xFFFFFF, dark: 0x171614)
     /// The last seconds of a rest (large ring & display digits).
