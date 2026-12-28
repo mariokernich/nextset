@@ -48,11 +48,12 @@ The screenshots come from the iOS 26 and watchOS 26 simulators (CI workflow with
 
 **iPhone**
 - Liquid Glass design (iOS 26): the dial as a glass disc, quick timers as tinted glass tiles, glass buttons and toolbar over a soft mesh gradient refracted by the glass
+- **iPhone Duo and iPad**: two columns on wide screens; with the Duo half open the dial and the controls stay clear of the fold, on either side of it or above and below
 - Follows the system's light and dark mode; graphite as the accent, coral for the last seconds, large digits in SF Rounded
 - **Live Activity** on the Lock Screen, in the Dynamic Island and in the Apple Watch Smart Stack
 - **Notification** at the end of a rest while the app is in the background; as a time-sensitive notification it also comes through a Focus
 - **Display stays on** while a rest runs and on "GO!", so the next timer is one tap away between sets (can be turned off)
-- Asks for an **App Store rating** once per version, after at least 10 finished rests over 3 days and only while no rest is running; the system shows the dialog at most three times a year
+- Asks for an **App Store rating** once per version, after at least 10 finished rests over 3 days and only while no rest is running: shortly after opening the app or after "GO!" was dismissed; the system shows the dialog at most three times a year. *Settings → Rate NextSet* opens the review form in the App Store
 - **Siri, Shortcuts & Action button**: "Start Quick Timer", "Start Rest Timer" (any number of seconds), "End Rest". By voice, e.g. "Siri, start a rest in NextSet", "Start Quick Timer 2 in NextSet" or "Stop NextSet".
 - Rename timers (e.g. "Squats"), reorder or delete them. A long press on a timer opens the context menu.
 
@@ -80,7 +81,7 @@ The apps are localized in English and German.
 
 ### iOS
 
-Requirements: **Xcode 26** or later, **iOS 26** / **watchOS 26**.
+Requirements: **Xcode 26** or later (27.1 for the half-open iPhone Duo layout), **iOS 26** / **watchOS 26**.
 
 1. Open `ios/NextSet.xcodeproj`
 2. The team is set in the project. If you build with a different developer account, choose your team in Xcode under *Signing & Capabilities*. `BUNDLE_ID_PREFIX` in `ios/Config/Signing.xcconfig` changes the bundle IDs (currently `com.mariokernich.nextset`).
@@ -121,7 +122,8 @@ On both platforms the timer always works with absolute points in time (`endDate`
 ## Development
 
 - **Tests:** in `ios/` run `xcodebuild test -project NextSet.xcodeproj -scheme NextSet -destination 'platform=iOS Simulator,name=iPhone 17'`
-- **Screenshots:** after a test run with `-derivedDataPath build`, run `scripts/screenshots.sh build screenshots` in `ios/`. Launch arguments select the states, e.g. `-demo running`.
+- **Screenshots:** after a test run with `-derivedDataPath build`, run `scripts/screenshots.sh build screenshots` in `ios/`. Launch arguments select the states, e.g. `-demo running`. `SCREENSHOTS_ONLY=ipad` or `duo` takes the App Store set of the iPad or the iPhone Duo in both languages; see the head of the script.
+- **UI checks:** [`docs/ui-quality.md`](docs/ui-quality.md) lists what every visible change is checked with, [`docs/app-store-release.md`](docs/app-store-release.md) what comes on top before a release.
 - **Android tests and builds:** in `android/` run `./gradlew :core:testDebugUnitTest :app:assembleDebug :wear:assembleDebug`. The unit tests in `core` run on the JVM, without an emulator.
 - **Android screenshots:** debug builds take the same states as iOS, e.g. `adb shell am start -n com.mariokernich.nextset/.MainActivity --es demo running` (watch: `…/com.mariokernich.nextset.wear.MainActivity`). Values: `idle`, `running`, `countdown` (with `--el demoEnd <Unix seconds>`), `paused`, `finished`, `settings`.
 - **Regenerate the icons:** `cd Branding && npm install --no-save playwright && node build-icons.mjs`
@@ -130,7 +132,7 @@ On both platforms the timer always works with absolute points in time (`endDate`
 
 ## App Store
 
-`.github/workflows/app-store.yml` archives the app with the watch app and the widget, uploads the build to App Store Connect and, if asked, submits it for review: *Actions → App Store → Run workflow*, with *Submit for App Review* ticked to submit. The build number is the one in the Xcode project plus the workflow's run number, so it continues after builds uploaded from Xcode.
+`.github/workflows/app-store.yml` archives the app with the watch app and the widget, uploads the build to App Store Connect and, if asked, submits it for review: *Actions → App Store → Run workflow*, with *Submit for App Review* ticked to submit. The build number is the one in the Xcode project plus the workflow's run number, so it continues after builds uploaded from Xcode. The layout for the half-open iPhone Duo needs the iOS 27.1 SDK or later; a build made with an older Xcode leaves it out and shows the normal layouts.
 
 The workflow signs manually with an *Apple Distribution* certificate and one App Store profile per target, so its API key only needs to upload builds. Repository secrets (*Settings → Secrets and variables → Actions*):
 

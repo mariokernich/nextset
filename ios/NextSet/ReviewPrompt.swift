@@ -10,6 +10,9 @@ enum ReviewPrompt {
     static let requiredRests = 10
     static let requiredDays = 3
 
+    /// Opens the App Store with the form for a written review.
+    static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6816532963?action=write-review")!
+
     private enum Key {
         static let firstUse = "review.firstUse"
         static let finishedRests = "review.finishedRests"

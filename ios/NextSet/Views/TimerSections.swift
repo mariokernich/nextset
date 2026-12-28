@@ -76,7 +76,7 @@ private struct QuickTimerLabel: View {
                         Text(verbatim: preset.trimmedName)
                     }
                 }
-                .foregroundStyle(isCurrent ? .primary : .secondary)
+                .foregroundStyle(isCurrent ? Color.primary : Theme.secondaryText)
                 .lineLimit(1)
             }
             .font(.footnote.weight(.semibold))
@@ -128,7 +128,7 @@ struct PresetsSection: View {
             if store.library.presets.isEmpty {
                 Text("Add your usual rest times with +.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 GlassEffectContainer(spacing: 10) {
@@ -141,7 +141,7 @@ struct PresetsSection: View {
                 if isAtLimit {
                     Text("Maximum of 12 timers reached.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondaryText)
                 }
             }
         }
@@ -163,7 +163,7 @@ struct PresetsSection: View {
                 if !preset.trimmedName.isEmpty {
                     Text(verbatim: preset.trimmedName)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(isCurrent ? .primary : .secondary)
+                        .foregroundStyle(isCurrent ? Color.primary : Theme.secondaryText)
                         .lineLimit(1)
                 }
             }

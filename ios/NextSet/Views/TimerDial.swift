@@ -10,6 +10,8 @@ struct TimerDial: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     let diameter: CGFloat
+    /// Off where another view offers the `×`.
+    var showsEndButton = true
 
     var body: some View {
         let timer = store.timer
@@ -41,23 +43,32 @@ struct TimerDial: View {
             }
             .frame(maxWidth: .infinity, alignment: .center)
 
-            if timer.phase != .idle {
-                Button("End rest", systemImage: "xmark") {
-                    withAnimation(.snappy) { store.stop() }
-                }
-                .labelStyle(.iconOnly)
-                .font(.body.weight(.semibold))
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.regular)
-                .frame(minWidth: 44, minHeight: 44)
-                .offset(x: 6, y: -6)
-                .transition(.scale.combined(with: .opacity))
+            if showsEndButton, timer.phase != .idle {
+                EndRestButton()
+                    .offset(x: 6, y: -6)
+                    .transition(.scale.combined(with: .opacity))
             }
         }
         // Slightly wider wrapper lets `×` sit outside the ring without clipping.
         .frame(width: diameter + 28, height: diameter)
         .animation(.snappy, value: timer.phase)
+    }
+}
+
+/// The `×` that ends the rest.
+struct EndRestButton: View {
+    @Environment(TimerStore.self) private var store
+
+    var body: some View {
+        Button("End rest", systemImage: "xmark") {
+            withAnimation(.snappy) { store.stop() }
+        }
+        .labelStyle(.iconOnly)
+        .font(.body.weight(.semibold))
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.regular)
+        .frame(minWidth: 44, minHeight: 44)
     }
 }
 
@@ -157,7 +168,7 @@ private struct DialFaceContent: View {
             .font(.system(size: max(11, diameter * 0.045), weight: .bold))
             .tracking(1.6)
             .textCase(.uppercase)
-            .foregroundStyle(inCountdown ? Theme.coralText : (timer.phase == .finished ? Theme.accentText : .secondary))
+            .foregroundStyle(inCountdown ? Theme.coralText : (timer.phase == .finished ? Theme.accentText : Theme.secondaryText))
             .lineLimit(1)
             .minimumScaleFactor(0.75)
 
@@ -167,7 +178,7 @@ private struct DialFaceContent: View {
 
             detail
                 .font(.system(size: max(12, diameter * 0.05), weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
                 .monospacedDigit()
                 .multilineTextAlignment(.center)
                 .lineLimit(2)

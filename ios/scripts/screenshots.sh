@@ -7,9 +7,15 @@
 #
 # Expects a Debug simulator build in the derived data folder, e.g. from
 #   xcodebuild test -scheme NextSet -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build
+#
+# SCREENSHOTS_ONLY=iphone|watch|ipad|duo takes one device only. simctl cannot
+# move the hinge of the iPhone Duo: put it into the pose in the Simulator app
+# first and name the files with DUO_POSE (closed, open, table or book).
 set -euo pipefail
 
 PHONE_NAME="iPhone 17"
+IPAD_NAME="iPad Pro 13-inch"
+DUO_NAME="iPhone Duo"
 
 # Available simulator matching the name (exact match preferred, newest runtime first).
 find_device() {
@@ -66,7 +72,7 @@ fi
 
 DERIVED=${1:-build}
 OUT=${2:-screenshots}
-# Which devices to capture: all, iphone or watch.
+# Which devices to capture: all (iPhone and watch), iphone, watch, ipad or duo.
 ONLY=${SCREENSHOTS_ONLY:-all}
 PHONE_APP="$DERIVED/Build/Products/Debug-iphonesimulator/NextSet.app"
 WATCH_APP="$DERIVED/Build/Products/Debug-watchsimulator/NextSetWatch.app"
@@ -82,7 +88,7 @@ shoot() {
   xcrun simctl terminate "$device" "$bundle" >/dev/null 2>&1 || true
   xcrun simctl launch "$device" "$bundle" "$@" >/dev/null
   sleep "${SETTLE:-5}"
-  xcrun simctl io "$device" screenshot "$file" >/dev/null
+  xcrun simctl io "$device" screenshot ${DISPLAY_ID:+--display="$DISPLAY_ID"} "$file" >/dev/null
   echo "  $file"
 }
 
@@ -92,6 +98,43 @@ shoot() {
 countdown() {
   echo -demo countdown -demoEnd $(($(date +%s) + ${SETTLE:-5} + 6))
 }
+
+# store_shots <device> <prefix>: the App Store set, in English and German.
+store_shots() {
+  local device=$1 prefix=$2 bundle language
+  xcrun simctl status_bar "$device" override --time "9:41" --batteryState charged --batteryLevel 100 \
+    --cellularMode active --cellularBars 4 --wifiBars 3 || true
+  xcrun simctl install "$device" "$PHONE_APP"
+  bundle=$(bundle_id "$PHONE_APP")
+  for language in en de; do
+    local arguments=(-AppleLanguages "($language)" -AppleLocale "$([[ $language == de ]] && echo de_DE || echo en_US)")
+    xcrun simctl ui "$device" appearance light
+    for state in idle running finished; do
+      shoot "$device" "$bundle" "$OUT/$prefix-$language-$state.png" -demo "$state" "${arguments[@]}"
+    done
+    shoot "$device" "$bundle" "$OUT/$prefix-$language-countdown.png" $(countdown) "${arguments[@]}"
+    xcrun simctl ui "$device" appearance dark
+    shoot "$device" "$bundle" "$OUT/$prefix-$language-running-dark.png" -demo running "${arguments[@]}"
+  done
+  xcrun simctl ui "$device" appearance light
+}
+
+if [[ "$ONLY" == "ipad" ]]; then
+  IPAD=${DEVICE:-$(find_device "$IPAD_NAME")}
+  wait_for_boot "$IPAD" 420
+  store_shots "$IPAD" ipad
+  exit 0
+fi
+
+if [[ "$ONLY" == "duo" ]]; then
+  DUO=${DEVICE:-$(find_device "$DUO_NAME")}
+  wait_for_boot "$DUO" 420
+  POSE=${DUO_POSE:-closed}
+  # The outer display is screen 1, the inner one screen 3.
+  DISPLAY_ID=$([[ $POSE == closed ]] && echo 1 || echo 3)
+  store_shots "$DUO" "duo-$POSE"
+  exit 0
+fi
 
 if [[ "$ONLY" != "watch" ]]; then
 PHONE=$(find_device "$PHONE_NAME")

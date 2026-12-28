@@ -11,6 +11,10 @@ enum HomeLayout: Equatable {
     /// Half open with a level fold: the dial above it, the controls below.
     case topBottom(fold: CGRect)
 
+    var isBook: Bool {
+        if case .leadingTrailing = self { true } else { false }
+    }
+
     /// Smallest half that still has room for the dial or the controls.
     private static let minimumHalf: CGFloat = 200
 

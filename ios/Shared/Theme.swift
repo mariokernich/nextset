@@ -16,6 +16,9 @@ enum Theme {
     static let onAccentStrong = Color.adaptive(light: 0xFFFFFF, dark: 0x171614)
     /// Accent for small text, with enough contrast on light backgrounds.
     static let accentText = Color.adaptive(light: 0x393836, dark: 0xE9E8E5)
+    /// Labels one step below the digits; the system's secondary colour only
+    /// reaches 3.3:1 on the light glass, this one stays above 4.5:1.
+    static let secondaryText = Color.adaptive(light: 0x5C5A56, dark: 0xB4B2AD)
     /// The brand colour: large countdown digits/ring, the ring in the logo and the watch app's tint.
     static let coral = Color.adaptive(light: 0xE0643C, dark: 0xFA8C58)
     /// WCAG AA coral for small text (overtime, badges, links) and white-on-coral surfaces in light mode.

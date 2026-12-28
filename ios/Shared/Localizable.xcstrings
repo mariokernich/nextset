@@ -73,6 +73,22 @@
         }
       }
     },
+    "A rating helps others find NextSet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Bewertung hilft anderen, NextSet zu finden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A rating helps others find NextSet."
+          }
+        }
+      }
+    },
     "Add 15 Seconds": {
       "localizations": {
         "de": {
@@ -857,6 +873,22 @@
         }
       }
     },
+    "Opens the App Store": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet den App Store"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the App Store"
+          }
+        }
+      }
+    },
     "Pause": {
       "localizations": {
         "de": {
@@ -1029,6 +1061,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick timers are the big buttons on the start screen."
+          }
+        }
+      }
+    },
+    "Rate NextSet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NextSet bewerten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate NextSet"
           }
         }
       }

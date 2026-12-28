@@ -177,6 +177,22 @@ struct SettingsView: View {
                 }
             }
             .padding(.vertical, 4)
+
+            Button {
+                // Whoever goes there by themselves is not asked again for this version.
+                ReviewPrompt.didAsk()
+                openURL(ReviewPrompt.writeReviewURL)
+            } label: {
+                Label {
+                    Text("Rate NextSet")
+                        .foregroundStyle(Color.primary)
+                } icon: {
+                    Image(systemName: "star")
+                }
+            }
+            .accessibilityHint("Opens the App Store")
+        } footer: {
+            Text("A rating helps others find NextSet.")
         }
     }
 
