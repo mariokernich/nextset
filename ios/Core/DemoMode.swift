@@ -33,6 +33,16 @@ enum DemoMode {
         if let accent = UserDefaults.standard.string(forKey: "demoAccent").flatMap(AccentStyle.init) {
             store.updateLibrary { $0.accent = accent }
         }
+        // `-demoLong YES`: twelve timers, long names and long durations.
+        if UserDefaults.standard.bool(forKey: "demoLong") {
+            store.updateLibrary {
+                $0.quickTimers[0] = RestPreset(seconds: 90, name: "Rumänisches Kreuzheben 🏋️")
+                $0.quickTimers[1] = RestPreset(seconds: 750)
+                $0.presets = (0..<TimerLibrary.maxPresets).map {
+                    RestPreset(seconds: 30 + 65 * $0, name: $0 % 3 == 0 ? "Schrägbankdrücken" : "")
+                }
+            }
+        }
         switch value {
         case "running":
             store.start(store.library.visibleQuickTimers[0])

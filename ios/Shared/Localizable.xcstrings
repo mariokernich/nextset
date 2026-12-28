@@ -1848,6 +1848,23 @@
           }
         }
       }
+    },
+    "watch.getReady": {
+      "comment": "Watch, above the last seconds. At most 11 characters.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleich los"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get ready"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

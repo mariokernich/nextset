@@ -69,15 +69,12 @@ struct WatchRootView: View {
 
     var body: some View {
         NavigationStack {
-            #if DEBUG
-            if DemoMode.opensSettings {
-                WatchSettingsView()
-            } else {
-                home
-            }
-            #else
             home
-            #endif
+                #if DEBUG
+                .navigationDestination(isPresented: .constant(DemoMode.opensSettings)) {
+                    WatchSettingsView()
+                }
+                #endif
         }
         // The brand colour for the title and controls: the graphite accent is
         // white on the watch and would not stand out from the text.

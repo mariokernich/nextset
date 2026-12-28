@@ -94,15 +94,18 @@ struct WatchTimerView: View {
                             .foregroundStyle(.white)
                     }
                     .tint(Theme.watchNeutral)
+                    .controlSize(.large)
                     .accessibilityLabel(Text("Remove 15 seconds"))
 
                     Button {
                         store.primaryAction()
                     } label: {
                         Image(systemName: timer.phase == .running ? "pause.fill" : "play.fill")
-                            .foregroundStyle(Theme.onAccentStrong)
+                            .foregroundStyle(timer.phase == .running ? Theme.onAccentStrong : Theme.onBrand)
                     }
-                    .tint(Theme.accentStrong)
+                    // "Play" has the brand colour everywhere: paused is
+                    // told from running at arm's length.
+                    .tint(timer.phase == .running ? Theme.accentStrong : Theme.brand)
                     .controlSize(.large)
                     .accessibilityLabel(timer.phase == .running ? Text("Pause") : Text("Resume"))
 
@@ -118,6 +121,7 @@ struct WatchTimerView: View {
                             .foregroundStyle(.white)
                     }
                     .tint(Theme.watchNeutral)
+                    .controlSize(.large)
                     .disabled(!canAdd)
                     .opacity(canAdd ? 1 : 0.38)
                     .accessibilityLabel(Text("Add 15 seconds"))
@@ -155,8 +159,9 @@ private struct WatchDial: View {
 
         GeometryReader { proxy in
             let base = min(proxy.size.width, proxy.size.height)
-            let diameter = min(proxy.size.width, base * Self.scale)
-            let slotHeight = max(14, diameter * 0.11)
+            // On the small watches the close button is closer to the ring.
+            let diameter = min(proxy.size.width, base * (base < 120 ? 1.09 : Self.scale))
+            let slotHeight = max(15, diameter * 0.12)
             ZStack {
                 TimerRing(
                     progress: timer.phase == .finished ? 1 : progress,
@@ -182,7 +187,7 @@ private struct WatchDial: View {
                     }
                     // Not in capitals: they are wider and would have to shrink,
                     // "Bereit machen" even more than "Get ready".
-                    .font(.system(size: max(11, diameter * 0.085), weight: .semibold))
+                    .font(.system(size: max(10.5, diameter * 0.085), weight: .semibold))
                     .foregroundStyle(inCountdown || isFinished ? Theme.brand : (timer.phase == .paused ? Theme.accent : .secondary))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -205,7 +210,7 @@ private struct WatchDial: View {
                                 Text(verbatim: "+")
                                 Text(timerInterval: finishedAt...Date.distantFuture, countsDown: false)
                             }
-                            .font(.system(size: max(11, diameter * 0.088), weight: .semibold, design: .rounded))
+                            .font(.system(size: max(11, diameter * 0.105), weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
@@ -250,7 +255,8 @@ private struct WatchDial: View {
     }
 
     private func caption(inCountdown: Bool) -> LocalizedStringKey {
-        if inCountdown { return "Get ready" }
+        // Shorter in German than on the iPhone: the ring leaves no room.
+        if inCountdown { return "watch.getReady" }
         switch timer.phase {
         case .idle: return "Ready"
         case .running: return "Rest"

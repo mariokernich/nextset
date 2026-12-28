@@ -55,7 +55,8 @@ struct WatchHomeView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { visibleHeight = $0 }
         .navigationTitle(Text(verbatim: "NextSet"))
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            // Leading, like the close button of the timer: the clock stays put.
+            ToolbarItem(placement: .topBarLeading) {
                 NavigationLink {
                     WatchSettingsView()
                 } label: {
