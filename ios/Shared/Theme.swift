@@ -31,7 +31,7 @@ enum Theme {
     /// light #B8431B (5.44:1 with white), dark #C44A20 (4.83:1 with white).
     static let controlTint = Color.adaptive(light: 0xB8431B, dark: 0xC44A20)
     /// Empty portion of the timer ring — visible from 1m in gym lighting.
-    static let track = Color.adaptiveOpacity(light: 0x1E1D1B, lightAlpha: 0.15, dark: 0xEFEEEB, darkAlpha: 0.16)
+    static let track = Color.adaptiveOpacity(light: 0x1E1D1B, lightAlpha: 0.15, dark: 0xEFEEEB, darkAlpha: 0.24)
     /// Crisp border highlighting the active quick timer or preset tile.
     static let activeBorder = accent.opacity(0.45)
     /// Calm neutral fill for secondary controls on Apple Watch.

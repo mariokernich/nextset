@@ -87,6 +87,8 @@ struct WatchHomeView: View {
                     .padding(.top, 6)
                 }
             }
+            // Clear of the round corners of the display.
+            .padding(.horizontal, 4)
         }
         .navigationTitle(Text(verbatim: "NextSet"))
         .toolbar {
