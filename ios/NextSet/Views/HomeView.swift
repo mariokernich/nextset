@@ -11,16 +11,26 @@ struct HomeView: View {
     @State private var showsSettings = false
     @State private var editor: TimerEditorTarget?
     @State private var reviewTask: Task<Void, Never>?
+    /// Height of everything below the dial in the single column.
+    @State private var timersHeight: CGFloat = 0
+
+    private static let topPadding: CGFloat = 4
+    private static let sectionSpacing: CGFloat = 26
+    private static let bottomPadding: CGFloat = 32
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-                let isWideLandscape = proxy.size.width >= 600 && proxy.size.width > proxy.size.height
                 Group {
-                    if isWideLandscape {
-                        landscapeLayout(in: proxy.size)
-                    } else {
+                    switch HomeLayout(size: proxy.size, fold: proxy.activeFold) {
+                    case .stacked:
                         portraitLayout(in: proxy.size)
+                    case .columns:
+                        landscapeLayout(in: proxy.size)
+                    case .leadingTrailing(let fold):
+                        bookLayout(in: proxy.size, fold: fold)
+                    case .topBottom(let fold):
+                        tabletopLayout(in: proxy.size, fold: fold)
                     }
                 }
             }
@@ -108,18 +118,26 @@ struct HomeView: View {
         #endif
     }
 
+    /// One column that fills the height: the dial takes the room the timers
+    /// leave, and what remains goes evenly between the parts. With more timers
+    /// than fit, the dial falls back to its base size and the screen scrolls.
     private func portraitLayout(in size: CGSize) -> some View {
         ScrollView {
-            VStack(spacing: 26) {
+            VStack(spacing: 0) {
                 TimerDial(diameter: portraitDialSize(for: size))
-                    .padding(.top, 4)
-                ControlBar()
-                QuickTimersSection(editor: $editor)
-                PresetsSection(editor: $editor)
+                    .padding(.top, Self.topPadding)
+                Spacer(minLength: Self.sectionSpacing)
+                VStack(spacing: Self.sectionSpacing) {
+                    ControlBar()
+                    QuickTimersSection(editor: $editor)
+                    PresetsSection(editor: $editor)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { timersHeight = $0 }
+                Spacer(minLength: Self.bottomPadding)
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, store.undoAction != nil ? 76 : 32)
-            .frame(maxWidth: 520)
+            .padding(.bottom, store.undoAction != nil ? 44 : 0)
+            .frame(maxWidth: 520, minHeight: size.height)
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -135,24 +153,71 @@ struct HomeView: View {
             }
             .frame(maxWidth: columnWidth)
 
-            ScrollView {
-                VStack(spacing: 22) {
-                    QuickTimersSection(editor: $editor)
-                    PresetsSection(editor: $editor)
-                }
-                .padding(.vertical, 8)
-                .padding(.bottom, store.undoAction != nil ? 64 : 12)
-            }
-            .scrollBounceBehavior(.basedOnSize)
+            timerList
             .frame(maxWidth: 520)
         }
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// iPhone Duo half open like a book: one column on each side of the fold,
+    /// so no button lies across it.
+    private func bookLayout(in size: CGSize, fold: CGRect) -> some View {
+        let leadingWidth = fold.minX
+        let dialDiameter = max(168, min(leadingWidth - 84, size.height - 120, 340))
+        return HStack(spacing: 0) {
+            VStack(spacing: 18) {
+                TimerDial(diameter: dialDiameter)
+                ControlBar()
+            }
+            .frame(width: leadingWidth)
+            .frame(maxHeight: .infinity)
+
+            timerList
+                .padding(.horizontal, 20)
+                .padding(.leading, fold.width)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// iPhone Duo half open on a table or bench: the dial stands upright above
+    /// the fold, everything to tap lies flat below it.
+    private func tabletopLayout(in size: CGSize, fold: CGRect) -> some View {
+        let dialDiameter = max(156, min(size.width - 80, fold.minY - 28))
+        return VStack(spacing: 0) {
+            TimerDial(diameter: dialDiameter)
+                .frame(maxWidth: .infinity)
+                .frame(height: fold.minY)
+
+            VStack(spacing: 14) {
+                ControlBar()
+                timerList
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, fold.height + 18)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    private var timerList: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                QuickTimersSection(editor: $editor)
+                PresetsSection(editor: $editor)
+            }
+            .padding(.vertical, 8)
+            .padding(.bottom, store.undoAction != nil ? 64 : 12)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
     private func portraitDialSize(for size: CGSize) -> CGFloat {
         let minDiameter: CGFloat = size.height < 420 ? 156 : 200
-        return max(minDiameter, min(size.width - 80, size.height * 0.40, 340))
+        let base = max(minDiameter, min(size.width - 80, size.height * 0.40, 340))
+        guard timersHeight > 0 else { return base }
+        let room = size.height - timersHeight - Self.topPadding - Self.sectionSpacing - Self.bottomPadding
+        return max(base, min(room, size.width - 72, 440))
     }
 }
 
