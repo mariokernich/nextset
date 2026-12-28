@@ -4,10 +4,11 @@ import SwiftUI
 struct ControlBar: View {
     @Environment(TimerStore.self) private var store
     @ScaledMetric(relativeTo: .body) private var adjustFontSize: CGFloat = 19
+    var isCompact = false
 
     var body: some View {
-        GlassEffectContainer(spacing: 24) {
-            HStack(spacing: 24) {
+        GlassEffectContainer(spacing: isCompact ? 14 : 24) {
+            HStack(spacing: isCompact ? 14 : 24) {
                 adjustButton(by: -TimerStore.adjustStep)
 
                 Button {
@@ -16,7 +17,7 @@ struct ControlBar: View {
                     Image(systemName: primarySymbol)
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(Theme.onAccentStrong)
-                        .frame(width: 76, height: 76)
+                        .frame(width: isCompact ? 64 : 76, height: isCompact ? 64 : 76)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.glassProminent)
@@ -39,7 +40,7 @@ struct ControlBar: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .frame(width: 58, height: 58)
+                .frame(width: isCompact ? 48 : 58, height: isCompact ? 48 : 58)
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)

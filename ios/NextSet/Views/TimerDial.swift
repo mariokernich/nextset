@@ -60,15 +60,18 @@ struct EndRestButton: View {
     @Environment(TimerStore.self) private var store
 
     var body: some View {
-        Button("End rest", systemImage: "xmark") {
+        Button {
             withAnimation(.snappy) { store.stop() }
+        } label: {
+            // Sized in the label: a frame around the button adds no touch area.
+            Image(systemName: "xmark")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
         }
-        .labelStyle(.iconOnly)
-        .font(.body.weight(.semibold))
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.regular)
-        .frame(minWidth: 44, minHeight: 44)
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("End rest")
     }
 }
 
@@ -179,12 +182,13 @@ private struct DialFaceContent: View {
                 .scaleEffect(beat)
 
             detail
-                .font(.system(size: max(12, diameter * 0.05), weight: .medium, design: .rounded))
+                .font(.system(size: max(11, diameter * 0.05), weight: .medium, design: .rounded))
                 .foregroundStyle(Theme.secondaryText)
                 .monospacedDigit()
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, diameter * 0.07)
                 .frame(minHeight: max(18, diameter * 0.08))
         }
         .padding(.horizontal, diameter * 0.12)

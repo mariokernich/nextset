@@ -17,12 +17,17 @@ struct HomeView: View {
     @State private var isBook = false
 
     private static let topPadding: CGFloat = 12
-    /// Tighter on short screens such as the outer display of the iPhone Duo,
-    /// so the next row of timers shows that there is more below.
-    private static func sectionSpacing(for size: CGSize) -> CGFloat {
-        size.height < 640 ? 18 : 26
+    /// Short screens such as the outer display of the iPhone Duo: everything
+    /// moves closer together, so the usual timers fit without scrolling.
+    private static func isShort(_ size: CGSize) -> Bool {
+        size.height < 640
     }
-    private static let bottomPadding: CGFloat = 32
+    private static func sectionSpacing(for size: CGSize) -> CGFloat {
+        isShort(size) ? 12 : 26
+    }
+    private static func bottomPadding(for size: CGSize) -> CGFloat {
+        isShort(size) ? 10 : 32
+    }
 
     var body: some View {
         NavigationStack {
@@ -141,7 +146,7 @@ struct HomeView: View {
                     PresetsSection(editor: $editor)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { timersHeight = $0 }
-                Spacer(minLength: Self.bottomPadding)
+                Spacer(minLength: Self.bottomPadding(for: size))
             }
             .padding(.horizontal, 20)
             .padding(.bottom, store.undoAction != nil ? 44 : 0)
@@ -149,6 +154,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .environment(\.isCompactTimerList, Self.isShort(size))
     }
 
     private func landscapeLayout(in size: CGSize) -> some View {
@@ -157,7 +163,8 @@ struct HomeView: View {
         return HStack(alignment: .center, spacing: 24) {
             VStack(spacing: 18) {
                 TimerDial(diameter: dialDiameter)
-                ControlBar()
+                // Keeps +15 clear of the timers in a narrow window.
+                ControlBar(isCompact: size.width < 640)
             }
             .frame(maxWidth: columnWidth)
 
@@ -251,12 +258,14 @@ struct HomeView: View {
     }
 
     private func portraitDialSize(for size: CGSize) -> CGFloat {
-        let minDiameter: CGFloat = size.height < 420 ? 156 : 200
+        let minDiameter: CGFloat = size.height < 420 ? 156 : (Self.isShort(size) ? 184 : 200)
         let base = max(minDiameter, min(size.width - 80, size.height * 0.40, 340))
         guard timersHeight > 0 else { return base }
-        let room = size.height - timersHeight - Self.topPadding - Self.sectionSpacing(for: size) - Self.bottomPadding
+        let room = size.height - timersHeight - Self.topPadding - Self.sectionSpacing(for: size) - Self.bottomPadding(for: size)
+        // Too many timers for one screen: it scrolls anyway, so keep the dial large.
+        guard room >= minDiameter else { return base }
         // The iPad has room for a dial that reads across the gym.
-        return max(base, min(room, size.width - 72, size.width < 600 ? 440 : 580))
+        return min(room, size.width - 72, size.width < 600 ? 440 : 580)
     }
 }
 

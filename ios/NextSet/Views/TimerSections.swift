@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Lower cards and chips for a short screen.
+    @Entry var isCompactTimerList = false
+}
+
 /// The one or two big buttons that start a rest with a single tap.
 struct QuickTimersSection: View {
     @Environment(TimerStore.self) private var store
@@ -57,6 +62,7 @@ struct QuickTimersSection: View {
 
 private struct QuickTimerLabel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isCompactTimerList) private var isCompact
     @ScaledMetric(relativeTo: .largeTitle) private var digitsSize: CGFloat = 42
 
     let preset: RestPreset
@@ -90,7 +96,7 @@ private struct QuickTimerLabel: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 16)
+        .padding(.vertical, isCompact ? 10 : 16)
         .padding(.horizontal, 14)
         .contentShape(.rect(cornerRadius: 28))
     }
@@ -100,6 +106,7 @@ private struct QuickTimerLabel: View {
 struct PresetsSection: View {
     @Environment(TimerStore.self) private var store
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.isCompactTimerList) private var isCompact
     @ScaledMetric(relativeTo: .body) private var minCellWidth: CGFloat = 76
     @ScaledMetric(relativeTo: .body) private var chipFontSize: CGFloat = 19
     @Binding var editor: TimerEditorTarget?
@@ -110,20 +117,26 @@ struct PresetsSection: View {
 
     var body: some View {
         let isAtLimit = store.library.presets.count >= TimerLibrary.maxPresets
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: isCompact ? 8 : 12) {
             HStack {
                 Text("More timers")
                     .font(.title3.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Add timer", systemImage: "plus") {
+                Button {
                     editor = .newPreset
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                        // 44 points to touch without a taller header.
+                        .contentShape(Circle().inset(by: -5))
                 }
-                .labelStyle(.iconOnly)
-                .font(.body.weight(.semibold))
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Add timer")
                 .disabled(isAtLimit)
+                .opacity(isAtLimit ? 0.38 : 1)
             }
 
             if store.library.presets.isEmpty {
@@ -170,7 +183,7 @@ struct PresetsSection: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: isCompact ? 44 : 48)
             .contentShape(shape)
         }
         .buttonStyle(.plain)

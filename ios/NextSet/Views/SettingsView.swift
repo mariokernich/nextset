@@ -72,7 +72,7 @@ struct SettingsView: View {
 
     private var countdownSection: some View {
         Section {
-            Picker("Signal during the last", selection: setting(\.countdownSeconds)) {
+            Picker("Signal during the last", systemImage: "timer", selection: setting(\.countdownSeconds)) {
                 Text("Off").tag(0)
                 ForEach(FeedbackSettings.countdownOptions.filter { $0 > 0 }, id: \.self) { value in
                     Text("\(value) seconds").monospacedDigit().tag(value)
@@ -100,9 +100,10 @@ struct SettingsView: View {
                         store.feedback.preview(store.settings.soundStyle)
                     } label: {
                         Image(systemName: "play.circle.fill")
-                            .font(.title3)
+                            .font(.title)
                             .foregroundStyle(Theme.accent)
-                            .frame(minWidth: 36, minHeight: 36)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Play sound")
