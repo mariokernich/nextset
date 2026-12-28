@@ -29,6 +29,10 @@ enum DemoMode {
             $0.notificationsEnabled = false
             $0.countdownSeconds = value == "countdown" ? 10 : FeedbackSettings().countdownSeconds
         }
+        // `-demoAccent blue` for pictures in another colour.
+        if let accent = UserDefaults.standard.string(forKey: "demoAccent").flatMap(AccentStyle.init) {
+            store.updateLibrary { $0.accent = accent }
+        }
         switch value {
         case "running":
             store.start(store.library.visibleQuickTimers[0])

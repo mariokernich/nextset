@@ -13,6 +13,8 @@ struct RestActivityAttributes: ActivityAttributes {
         /// Remaining time while paused, `nil` while running.
         var pausedRemaining: TimeInterval?
         var isFinished: Bool = false
+        /// The widget runs in its own process and learns the colour from here.
+        var accent: AccentStyle?
 
         var startDate: Date { endDate.addingTimeInterval(-max(duration, 1)) }
         var isPaused: Bool { pausedRemaining != nil }

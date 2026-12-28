@@ -49,7 +49,7 @@ struct RestLiveActivity: Widget {
                 RestRing(state: state, isOver: isOver, lineWidth: 3.5)
                     .frame(width: 20, height: 20)
             }
-            .keylineTint(isOver ? Theme.coral : Theme.accent)
+            .keylineTint(isOver ? (state.accent ?? .coral).base.color : Theme.accent)
         }
         .supplementalActivityFamilies([.small])
     }
@@ -82,7 +82,7 @@ struct RestLockScreenView: View {
                         .frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            KettlebellMark()
+                            KettlebellMark(ring: (state.accent ?? .coral).base.color)
                                 .frame(width: 12, height: 14)
                             Text(verbatim: "NextSet")
                                 .font(.caption.weight(.bold))

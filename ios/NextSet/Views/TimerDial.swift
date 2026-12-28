@@ -162,7 +162,7 @@ private struct DialFaceContent: View {
             HStack(spacing: 4) {
                 if inCountdown {
                     Circle()
-                        .fill(Theme.coralText)
+                        .fill(Theme.brandText)
                         .frame(width: 6, height: 6)
                         .accessibilityHidden(true)
                 }
@@ -171,7 +171,7 @@ private struct DialFaceContent: View {
             .font(.system(size: max(11, diameter * 0.045), weight: .bold))
             .tracking(1.6)
             .textCase(.uppercase)
-            .foregroundStyle(inCountdown ? Theme.coralText : (timer.phase == .finished ? Theme.accentText : Theme.secondaryText))
+            .foregroundStyle(inCountdown ? Theme.brandText : (timer.phase == .finished ? Theme.accentText : Theme.secondaryText))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             // The circle is narrower up here than at the digits.
@@ -248,7 +248,7 @@ private struct DialFaceContent: View {
             Text("of \(DurationFormat.clock(Int(timer.duration)))")
         case .finished:
             Text(verbatim: "+" + DurationFormat.clock(overtimeSeconds))
-                .foregroundStyle(Theme.coralText)
+                .foregroundStyle(Theme.brandText)
                 .fontWeight(.semibold)
         }
     }

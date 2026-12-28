@@ -94,6 +94,16 @@ const palettes = {
   },
 };
 
+// The alternatives in Settings (`AccentStyle` in ios/Shared): the same icon
+// with another ring. [light top, light bottom, dark top, dark bottom]
+const alternates = {
+  Amber: ['#F2BE4E', '#C28500', '#FFD77E', '#EFA92B'],
+  Green: ['#6CCB8F', '#2A9455', '#8FE3AE', '#44BD73'],
+  Blue: ['#7FB4F7', '#2F7BE0', '#A3CDFF', '#5599F5'],
+  Violet: ['#AE90F2', '#7A4DDC', '#CDBAFF', '#9C7AF5'],
+  Pink: ['#F58CB4', '#DB4A86', '#FFB0CE', '#F56EA2'],
+};
+
 const background = (top, bottom) => `
   <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/>
@@ -116,6 +126,15 @@ const sources = {
   'AppIcon-Watch.svg': svg(background('#FBFBFA', '#DFDEDB') + placed(palettes.standard, 0.86)),
 };
 
+const alternateSources = Object.fromEntries(
+  Object.entries(alternates).flatMap(([name, [top, bottom, darkTop, darkBottom]]) => [
+    [`AppIcon-${name}.svg`,
+      svg(background('#FBFBFA', '#DFDEDB') + placed({ ...palettes.standard, ringTop: top, ringBottom: bottom }))],
+    [`AppIcon-${name}-Dark.svg`,
+      svg(background('#272625', '#060605') + placed({ ...palettes.dark, ringTop: darkTop, ringBottom: darkBottom }))],
+  ])
+);
+
 for (const [name, content] of Object.entries(sources)) {
   writeFileSync(join(here, name), content);
 }
@@ -133,6 +152,26 @@ const outputs = [
   { svg: 'AppIcon-Watch.svg', png: join(watchIcons, 'AppIcon-Watch.png') },
   { svg: 'logo.svg', png: join(here, 'logo.png'), transparent: true },
 ];
+
+// One icon set per alternative; tinted, all of them look like the standard one.
+const catalog = dirname(iosIcons);
+for (const name of Object.keys(alternates)) {
+  const set = join(catalog, `AppIcon-${name}.appiconset`);
+  mkdirSync(set, { recursive: true });
+  const image = (filename, value) => ({
+    ...(value ? { appearances: [{ appearance: 'luminosity', value }] } : {}),
+    filename, idiom: 'universal', platform: 'ios', size: '1024x1024',
+  });
+  writeFileSync(join(set, 'Contents.json'), JSON.stringify({
+    images: [image('AppIcon.png'), image('AppIcon-Dark.png', 'dark'), image('AppIcon-Tinted.png', 'tinted')],
+    info: { author: 'xcode', version: 1 },
+  }, null, 2) + '\n');
+  outputs.push(
+    { svg: `AppIcon-${name}.svg`, png: join(set, 'AppIcon.png') },
+    { svg: `AppIcon-${name}-Dark.svg`, png: join(set, 'AppIcon-Dark.png') },
+    { svg: 'AppIcon-Tinted.svg', png: join(set, 'AppIcon-Tinted.png') },
+  );
+}
 
 const fontFace = (weight) => {
   try {
@@ -169,7 +208,7 @@ try {
   for (const { svg: name, png, transparent } of outputs) {
     mkdirSync(dirname(png), { recursive: true });
     await page.setContent(
-      `<html><body style="margin:0;background:${transparent ? 'transparent' : '#000'}">${sources[name]}</body></html>`
+      `<html><body style="margin:0;background:${transparent ? 'transparent' : '#000'}">${sources[name] ?? alternateSources[name]}</body></html>`
     );
     await page.screenshot({ path: png, omitBackground: !!transparent, clip: { x: 0, y: 0, width: 1024, height: 1024 } });
     console.log('rendered', png.replace(root + '/', ''));

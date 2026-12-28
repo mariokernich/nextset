@@ -575,6 +575,7 @@
 		B77DE8C77F72721B4EDC4AB4 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Amber AppIcon-Green AppIcon-Blue AppIcon-Violet AppIcon-Pink";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/NextSet.entitlements;
@@ -741,6 +742,7 @@
 		EBAE3B6DDAFC7D11E755F047 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Amber AppIcon-Green AppIcon-Blue AppIcon-Violet AppIcon-Pink";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/NextSet.entitlements;

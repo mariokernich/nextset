@@ -293,10 +293,10 @@ private struct SoundToggle: View {
                     Text("Muted")
                         .font(.caption.weight(.bold))
                 }
-                .foregroundStyle(Theme.onCoral)
+                .foregroundStyle(Theme.onBrand)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Theme.coralText, in: .capsule)
+                .background(Theme.brandText, in: .capsule)
             }
         }
         .buttonStyle(.plain)
@@ -320,7 +320,7 @@ private struct UndoBanner: View {
             Spacer(minLength: 8)
             Button("Undo", action: onUndo)
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Theme.coral)
+                .foregroundStyle(Theme.brand)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

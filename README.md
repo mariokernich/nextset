@@ -12,7 +12,7 @@ The repository is a monorepo: `ios/` holds the Swift apps for iPhone and Apple W
 
 The **logo** is a kettlebell whose body is also a timer dial. Handle and bell form the silhouette of a stopwatch, and the coral ring shows the rest running down. So the logo stands for the gym and the timer at once.
 
-**Colours:** graphite, white and glass shape the app and keep it calm and simple. Colour only appears when it matters: in the last seconds the ring and the digits light up in coral. Coral is also the colour of the logo and the switches, and the accent colour on the watch.
+**Colours:** graphite, white and glass shape the app and keep it calm and simple. Colour only appears when it matters: in the last seconds the ring and the digits light up in coral. Coral is also the colour of the logo and the switches, and the accent colour on the watch. On iPhone, iPad and Apple Watch the user can swap coral for amber, green, blue, violet or pink; the app icon on iPhone and iPad changes along. Each colour is checked for contrast in the tests. watchOS has no alternate icons, and Android keeps coral for now.
 
 | iPhone | iPhone (dark) | iPhone (tinted) | Apple Watch |
 |:---:|:---:|:---:|:---:|

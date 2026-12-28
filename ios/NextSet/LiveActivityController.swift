@@ -137,7 +137,8 @@ final class LiveActivityController {
         let contentState = RestActivityAttributes.ContentState(
             endDate: now.addingTimeInterval(remaining),
             duration: state.duration,
-            pausedRemaining: state.phase == .paused ? remaining : nil
+            pausedRemaining: state.phase == .paused ? remaining : nil,
+            accent: AccentTheme.shared.style
         )
         // Once stale, the widget switches to its "next set" look by itself,
         // even if the app is suspended at that moment.

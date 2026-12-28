@@ -18,6 +18,7 @@ struct SettingsView: View {
                 timersOverviewSection
                 countdownSection
                 duringRestSection
+                AccentSection()
                 aboutSection
             }
             .navigationTitle("Settings")
@@ -144,7 +145,7 @@ struct SettingsView: View {
                             openURL(url)
                         }
                     }
-                    .foregroundStyle(Theme.coralText)
+                    .foregroundStyle(Theme.brandText)
                 }
                 Toggle("Live Activity", systemImage: "lock.iphone", isOn: setting(\.liveActivityEnabled))
                 if store.settings.liveActivityEnabled && liveActivitiesDisabled {
@@ -153,7 +154,7 @@ struct SettingsView: View {
                             openURL(url)
                         }
                     }
-                    .foregroundStyle(Theme.coralText)
+                    .foregroundStyle(Theme.brandText)
                 }
             }
             .tint(Theme.controlTint)
@@ -204,6 +205,69 @@ struct SettingsView: View {
             get: { store.settings[keyPath: keyPath] },
             set: { value in store.updateSettings { $0[keyPath: keyPath] = value } }
         )
+    }
+}
+
+/// The highlight colour, shown as the app icon it brings along.
+private struct AccentSection: View {
+    @Environment(TimerStore.self) private var store
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 3)
+
+    var body: some View {
+        Section {
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(AccentStyle.allCases) { style in
+                    button(for: style)
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Color")
+        } footer: {
+            Text("Also changes the app icon and the color on your Apple Watch. The icon on the watch stays the same.")
+        }
+    }
+
+    private func button(for style: AccentStyle) -> some View {
+        let isSelected = store.accent == style
+        let shape = RoundedRectangle(cornerRadius: 14)
+        return Button {
+            guard !isSelected else { return }
+            store.updateLibrary { $0.accent = style }
+            AppIcon.apply(style)
+        } label: {
+            VStack(spacing: 6) {
+                // The icon itself, so the same in light and dark mode.
+                KettlebellMark(bell: Color(hex: 0x1E1D1B), ring: Color(hex: style.base.light))
+                    .padding(9)
+                    .frame(width: 58, height: 58)
+                    .background(Color(hex: 0xEDECE9), in: shape)
+                    .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                    .padding(4)
+                    .overlay {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 18)
+                                .strokeBorder(style.base.color, lineWidth: 2.5)
+                        }
+                    }
+                HStack(spacing: 3) {
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .imageScale(.small)
+                    }
+                    Text(style.title)
+                }
+                .font(.footnote.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.primary : Theme.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(style.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
