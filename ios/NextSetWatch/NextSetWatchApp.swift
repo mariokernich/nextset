@@ -20,9 +20,6 @@ struct NextSetWatchApp: App {
             WatchRootView()
                 .environment(model.store)
                 .environment(model.workout)
-                // Coral for the title and controls: the graphite accent is
-                // white on the watch and would not stand out from the text.
-                .tint(Theme.coral)
                 // The rest ends at a time of day: plan it anew when the clock is set.
                 .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange).receive(on: RunLoop.main)) { _ in
                     model.store.refresh()
@@ -72,11 +69,26 @@ struct WatchRootView: View {
 
     var body: some View {
         NavigationStack {
-            WatchHomeView()
-                .navigationDestination(isPresented: timerIsShown) {
-                    WatchTimerView()
-                }
+            #if DEBUG
+            if DemoMode.opensSettings {
+                WatchSettingsView()
+            } else {
+                home
+            }
+            #else
+            home
+            #endif
         }
+        // The brand colour for the title and controls: the graphite accent is
+        // white on the watch and would not stand out from the text.
+        .tint(Theme.brand)
+    }
+
+    private var home: some View {
+        WatchHomeView()
+            .navigationDestination(isPresented: timerIsShown) {
+                WatchTimerView()
+            }
     }
 
     private var timerIsShown: Binding<Bool> {

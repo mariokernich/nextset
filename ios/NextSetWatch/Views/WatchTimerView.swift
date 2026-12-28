@@ -67,10 +67,19 @@ struct WatchTimerView: View {
                     Button {
                         store.primaryAction()
                     } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .foregroundStyle(Theme.onAccentStrong)
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                            Text(verbatim: DurationFormat.clock(store.idleSeconds))
+                                .monospacedDigit()
+                        }
+                        .font(.system(.title3, design: .rounded).weight(.semibold))
+                        .foregroundStyle(Theme.onBrand)
+                        .padding(.horizontal, 14)
                     }
-                    .tint(Theme.accentStrong)
+                    .tint(Theme.brand)
+                    .controlSize(.large)
+                    // Double Tap: the next rest without the other hand.
+                    .handGestureShortcut(.primaryAction)
                     .accessibilityLabel(Text("Repeat rest"))
                     Spacer()
                 } else {
@@ -94,6 +103,7 @@ struct WatchTimerView: View {
                             .foregroundStyle(Theme.onAccentStrong)
                     }
                     .tint(Theme.accentStrong)
+                    .controlSize(.large)
                     .accessibilityLabel(timer.phase == .running ? Text("Pause") : Text("Resume"))
 
                     let canAdd = timer.remaining(at: .now) < TimeInterval(RestPreset.allowedRange.upperBound)
@@ -126,20 +136,27 @@ private struct WatchDial: View {
     /// Ring position; animated linearly to zero while a rest runs.
     @State private var progress: Double = 1
 
+    /// The ring is larger than the area between the bars: its top fits between
+    /// the close button and the clock.
+    private static let scale: CGFloat = 1.13
     /// How far the ring sits above the middle of the screen.
-    private static let lift: CGFloat = 12
+    private static let lift: CGFloat = 14
 
     var body: some View {
         let inCountdown = timer.phase == .running && countdownSecondsLeft != nil
-        let tint = inCountdown ? Theme.countdown : Theme.accent
+        let isFinished = timer.phase == .finished
+        // Coral all around says "go" from the corner of the eye.
+        let tint = inCountdown || isFinished ? Theme.countdown : Theme.accent
         // Keep AOD coral ring opacity >= 0.6 so contrast stays above 3:1 against black.
         let ringOpacity: Double = {
-            if isDimmed { return inCountdown ? 0.6 : 0.5 }
+            if isDimmed { return inCountdown || isFinished ? 0.6 : 0.5 }
             return timer.phase == .paused ? 0.5 : 1
         }()
 
         GeometryReader { proxy in
-            let diameter = min(proxy.size.width, proxy.size.height)
+            let base = min(proxy.size.width, proxy.size.height)
+            let diameter = min(proxy.size.width, base * Self.scale)
+            let slotHeight = max(14, diameter * 0.11)
             ZStack {
                 TimerRing(
                     progress: timer.phase == .finished ? 1 : progress,
@@ -148,31 +165,40 @@ private struct WatchDial: View {
                     glow: !isDimmed
                 )
                 .opacity(ringOpacity)
+                .frame(width: diameter, height: diameter)
 
-                VStack(spacing: 1) {
+                // Both slots have the same height, so the digits stay in the
+                // middle of the ring whatever stands above and below.
+                VStack(spacing: -diameter * 0.025) {
                     HStack(spacing: 3) {
-                        if inCountdown || isTraining {
+                        // Not in the countdown: "Get ready" needs the width.
+                        if isTraining && !inCountdown {
                             Circle()
-                                .fill(inCountdown ? Theme.coral : Theme.accent.opacity(0.7))
+                                .fill(Theme.accent.opacity(0.7))
                                 .frame(width: 5, height: 5)
                                 .accessibilityHidden(true)
                         }
                         Text(caption(inCountdown: inCountdown))
                     }
-                    .font(.system(size: max(10, diameter * 0.072), weight: .bold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(inCountdown ? Theme.coral : (timer.phase == .finished ? Theme.accent : .secondary))
+                    // Not in capitals: they are wider and would have to shrink,
+                    // "Bereit machen" even more than "Get ready".
+                    .font(.system(size: max(11, diameter * 0.085), weight: .semibold))
+                    .foregroundStyle(inCountdown || isFinished ? Theme.brand : (timer.phase == .paused ? Theme.accent : .secondary))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.7)
+                    // The ring is narrower up here than at the digits.
+                    .padding(.horizontal, diameter * 0.065)
+                    // A running rest needs no label; VoiceOver still says it.
+                    .opacity(timer.phase == .running && !inCountdown && !isTraining ? 0 : 1)
+                    .frame(height: slotHeight)
 
                     time(inCountdown: inCountdown)
-                        .font(.system(size: diameter * 0.27, weight: .semibold, design: .rounded))
+                        .font(.system(size: diameter * 0.3, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.5)
                         .lineLimit(1)
 
-                    // Reserve consistent slot height so "GO!" never jumps vertically.
                     Group {
                         if timer.phase == .finished, let finishedAt = timer.finishedAt {
                             HStack(spacing: 0) {
@@ -188,14 +214,14 @@ private struct WatchDial: View {
                             Color.clear
                         }
                     }
-                    .frame(height: max(13, diameter * 0.10))
+                    .frame(height: slotHeight)
                 }
-                .padding(.horizontal, diameter * 0.14)
+                .padding(.horizontal, diameter * 0.13)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             // Clear of the bottom bar; the middle of the top bar between the
             // close button and the clock has room for the top of the ring.
-            .offset(y: -Self.lift)
+            .offset(y: -Self.lift - (diameter - base) / 2)
         }
         .onAppear(perform: syncRing)
         .onChange(of: timer) { syncRing() }
