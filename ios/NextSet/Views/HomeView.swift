@@ -11,18 +11,41 @@ struct HomeView: View {
     @State private var showsSettings = false
     @State private var editor: TimerEditorTarget?
     @State private var reviewTask: Task<Void, Never>?
+    /// Height of everything below the dial in the single column.
+    @State private var timersHeight: CGFloat = 0
+    /// Half open with an upright fold.
+    @State private var isBook = false
+
+    private static let topPadding: CGFloat = 12
+    /// Short screens such as the outer display of the iPhone Duo: everything
+    /// moves closer together, so the usual timers fit without scrolling.
+    private static func isShort(_ size: CGSize) -> Bool {
+        size.height < 640
+    }
+    private static func sectionSpacing(for size: CGSize) -> CGFloat {
+        isShort(size) ? 12 : 26
+    }
+    private static func bottomPadding(for size: CGSize) -> CGFloat {
+        isShort(size) ? 10 : 32
+    }
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-                let isWideLandscape = proxy.size.width >= 600 && proxy.size.width > proxy.size.height
+                let layout = HomeLayout(size: proxy.size, fold: proxy.activeFold)
                 Group {
-                    if isWideLandscape {
-                        landscapeLayout(in: proxy.size)
-                    } else {
+                    switch layout {
+                    case .stacked:
                         portraitLayout(in: proxy.size)
+                    case .columns:
+                        landscapeLayout(in: proxy.size)
+                    case .leadingTrailing(let fold):
+                        bookLayout(in: proxy.size, fold: fold)
+                    case .topBottom(let fold):
+                        tabletopLayout(in: proxy.size, fold: fold)
                     }
                 }
+                .onChange(of: layout, initial: true) { isBook = layout.isBook }
             }
             .overlay(alignment: .bottom) {
                 if let action = store.undoAction {
@@ -44,14 +67,17 @@ struct HomeView: View {
                     SoundToggle()
                 }
                 ToolbarItem(placement: .principal) {
-                    HStack(spacing: 8) {
-                        KettlebellMark()
-                            .frame(width: 18, height: 22)
-                        Text(verbatim: "NextSet")
-                            .font(.headline.weight(.heavy))
+                    // The system centres it, which is on the fold of an open book.
+                    if !isBook {
+                        HStack(spacing: 8) {
+                            KettlebellMark()
+                                .frame(width: 18, height: 22)
+                            Text(verbatim: "NextSet")
+                                .font(.headline.weight(.heavy))
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") {
@@ -79,6 +105,12 @@ struct HomeView: View {
             default:
                 break
             }
+            // The other good moment: "GO!" was dismissed, no next rest started.
+            if oldPhase == .finished, newPhase == .idle, scenePhase == .active {
+                askForReview(after: .seconds(1))
+            } else {
+                reviewTask?.cancel()
+            }
         }
         // A moment after opening the app, not while a rest or an editor is open.
         // Not `.task(id:)`: with the iOS 27.2 SDK it needs a SwiftUI symbol
@@ -86,16 +118,7 @@ struct HomeView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             reviewTask?.cancel()
             guard phase == .active else { return }
-            reviewTask = Task {
-                try? await Task.sleep(for: .seconds(2))
-                #if DEBUG
-                if DemoMode.value != nil { return }
-                #endif
-                guard !Task.isCancelled, !showsSettings, editor == nil,
-                      ReviewPrompt.isDue(timer: store.timer) else { return }
-                ReviewPrompt.didAsk()
-                requestReview()
-            }
+            askForReview(after: .seconds(2))
         }
         .onDisappear {
             reviewTask?.cancel()
@@ -108,51 +131,141 @@ struct HomeView: View {
         #endif
     }
 
+    /// One column that fills the height: the dial takes the room the timers
+    /// leave, and what remains goes evenly between the parts. With more timers
+    /// than fit, the dial falls back to its base size and the screen scrolls.
     private func portraitLayout(in size: CGSize) -> some View {
         ScrollView {
-            VStack(spacing: 26) {
+            VStack(spacing: 0) {
+                Spacer(minLength: Self.topPadding)
                 TimerDial(diameter: portraitDialSize(for: size))
-                    .padding(.top, 4)
-                ControlBar()
-                QuickTimersSection(editor: $editor)
-                PresetsSection(editor: $editor)
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, store.undoAction != nil ? 76 : 32)
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-
-    private func landscapeLayout(in size: CGSize) -> some View {
-        let columnWidth = max(240, (size.width - 64) * 0.46)
-        let dialDiameter = max(168, min(columnWidth - 44, size.height - 120, 320))
-        return HStack(alignment: .center, spacing: 24) {
-            VStack(spacing: 18) {
-                TimerDial(diameter: dialDiameter)
-                ControlBar()
-            }
-            .frame(maxWidth: columnWidth)
-
-            ScrollView {
-                VStack(spacing: 22) {
+                Spacer(minLength: Self.sectionSpacing(for: size))
+                VStack(spacing: Self.sectionSpacing(for: size)) {
+                    ControlBar()
                     QuickTimersSection(editor: $editor)
                     PresetsSection(editor: $editor)
                 }
-                .padding(.vertical, 8)
-                .padding(.bottom, store.undoAction != nil ? 64 : 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { timersHeight = $0 }
+                Spacer(minLength: Self.bottomPadding(for: size))
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxWidth: 520)
+            .padding(.horizontal, 20)
+            .padding(.bottom, store.undoAction != nil ? 44 : 0)
+            .frame(maxWidth: size.width < 600 ? 520 : 640, minHeight: size.height)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .environment(\.isCompactTimerList, Self.isShort(size))
+    }
+
+    private func landscapeLayout(in size: CGSize) -> some View {
+        let columnWidth = max(240, (size.width - 64) * 0.48)
+        let dialDiameter = max(168, min(columnWidth - 44, size.height - 120, 400))
+        return HStack(alignment: .center, spacing: 24) {
+            VStack(spacing: 18) {
+                TimerDial(diameter: dialDiameter)
+                // Keeps +15 clear of the timers in a narrow window.
+                ControlBar(isCompact: size.width < 640)
+            }
+            .frame(maxWidth: columnWidth)
+
+            timerList(centered: true)
+                .frame(maxWidth: 520)
         }
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// iPhone Duo half open like a book: one column on each side of the fold,
+    /// so no button lies across it.
+    private func bookLayout(in size: CGSize, fold: CGRect) -> some View {
+        let leadingWidth = fold.minX
+        let dialDiameter = max(168, min(leadingWidth - 84, size.height - 120, 340))
+        return HStack(spacing: 0) {
+            VStack(spacing: 18) {
+                TimerDial(diameter: dialDiameter)
+                ControlBar()
+            }
+            .frame(width: leadingWidth)
+            .frame(maxHeight: .infinity)
+
+            timerList(centered: true)
+                .padding(.horizontal, 20)
+                .padding(.leading, fold.width)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// iPhone Duo half open on a table or bench: the dial stands upright above
+    /// the fold, everything to tap lies flat below it.
+    private func tabletopLayout(in size: CGSize, fold: CGRect) -> some View {
+        let dialDiameter = max(156, min(size.width - 80, fold.minY - 28))
+        return VStack(spacing: 0) {
+            TimerDial(diameter: dialDiameter, showsEndButton: false)
+                .frame(maxWidth: .infinity)
+                .frame(height: fold.minY)
+
+            VStack(spacing: 14) {
+                ControlBar()
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .trailing) {
+                        // Next to the dial it would sit above the fold, where
+                        // a tap makes the standing phone wobble.
+                        if store.timer.phase != .idle {
+                            EndRestButton()
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                    .animation(.snappy, value: store.timer.phase)
+                timerList(centered: false)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, fold.height + 18)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    /// The timers in a column of their own. Centred, they stand level with the
+    /// dial beside them; with more than fit, they scroll from the top.
+    private func timerList(centered: Bool) -> some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 22) {
+                    QuickTimersSection(editor: $editor)
+                    PresetsSection(editor: $editor)
+                }
+                .padding(.vertical, 12)
+                .padding(.bottom, store.undoAction != nil ? 52 : 0)
+                .frame(minHeight: proxy.size.height, alignment: centered ? .center : .top)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    /// Asks for a rating if one is due and nothing else is on the screen by then.
+    private func askForReview(after delay: Duration) {
+        reviewTask?.cancel()
+        reviewTask = Task {
+            try? await Task.sleep(for: delay)
+            #if DEBUG
+            if DemoMode.value != nil { return }
+            #endif
+            guard !Task.isCancelled, !showsSettings, editor == nil,
+                  ReviewPrompt.isDue(timer: store.timer) else { return }
+            ReviewPrompt.didAsk()
+            requestReview()
+        }
+    }
+
     private func portraitDialSize(for size: CGSize) -> CGFloat {
-        let minDiameter: CGFloat = size.height < 420 ? 156 : 200
-        return max(minDiameter, min(size.width - 80, size.height * 0.40, 340))
+        let minDiameter: CGFloat = size.height < 420 ? 156 : (Self.isShort(size) ? 184 : 200)
+        let base = max(minDiameter, min(size.width - 80, size.height * 0.40, 340))
+        guard timersHeight > 0 else { return base }
+        let room = size.height - timersHeight - Self.topPadding - Self.sectionSpacing(for: size) - Self.bottomPadding(for: size)
+        // Too many timers for one screen: it scrolls anyway, so keep the dial large.
+        guard room >= minDiameter else { return base }
+        // The iPad has room for a dial that reads across the gym.
+        return min(room, size.width - 72, size.width < 600 ? 440 : 580)
     }
 }
 
@@ -180,10 +293,10 @@ private struct SoundToggle: View {
                     Text("Muted")
                         .font(.caption.weight(.bold))
                 }
-                .foregroundStyle(Theme.onCoral)
+                .foregroundStyle(Theme.onBrand)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Theme.coralText, in: .capsule)
+                .background(Theme.brandText, in: .capsule)
             }
         }
         .buttonStyle(.plain)
@@ -207,7 +320,7 @@ private struct UndoBanner: View {
             Spacer(minLength: 8)
             Button("Undo", action: onUndo)
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Theme.coral)
+                .foregroundStyle(Theme.brandOnAccentStrong)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

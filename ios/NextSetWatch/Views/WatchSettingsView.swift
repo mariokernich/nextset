@@ -53,7 +53,7 @@ struct WatchSettingsView: View {
                 if store.settings.notificationsEnabled && notificationsDenied {
                     Label("Allow notifications in Settings", systemImage: "exclamationmark.triangle")
                         .font(.footnote)
-                        .foregroundStyle(Theme.coral)
+                        .foregroundStyle(Theme.brand)
                 }
             }
 
@@ -105,6 +105,8 @@ struct WatchSettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        // One line: large, "Einstellungen" breaks on the small watches.
+        .navigationBarTitleDisplayMode(.inline)
         .onChange(of: scenePhase, initial: true) { _, phase in
             statusTask?.cancel()
             guard phase == .active else { return }

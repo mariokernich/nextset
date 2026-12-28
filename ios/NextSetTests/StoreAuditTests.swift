@@ -212,6 +212,11 @@ struct StoreAuditTests {
         running.start(seconds: 60, now: day0.addingTimeInterval(4 * 86_400))
         #expect(!ReviewPrompt.isDue(timer: running, now: day0.addingTimeInterval(4 * 86_400), defaults: defaults, version: "1.0.2"))
 
+        // "GO!" is still part of the rest
+        var finished = running
+        finished.finish(at: day0.addingTimeInterval(4 * 86_400))
+        #expect(!ReviewPrompt.isDue(timer: finished, now: day0.addingTimeInterval(4 * 86_400), defaults: defaults, version: "1.0.2"))
+
         // Due when idle after >= 3 days and >= 10 rests
         #expect(ReviewPrompt.isDue(timer: idle, now: day0.addingTimeInterval(4 * 86_400), defaults: defaults, version: "1.0.2"))
         ReviewPrompt.didAsk(defaults: defaults, version: "1.0.2")

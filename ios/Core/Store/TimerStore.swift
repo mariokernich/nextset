@@ -134,6 +134,14 @@ final class TimerStore {
         self.timer = loadedTimer
         self.idleSeconds = loadedIdle
         self.timerModifiedAt = loadedModifiedAt
+        applyAccent()
+    }
+
+    /// The highlight colour of the app, synced along with the timers.
+    var accent: AccentStyle { library.accent ?? .coral }
+
+    private func applyAccent() {
+        if AccentTheme.shared.style != accent { AccentTheme.shared.style = accent }
     }
 
     var sharedTimer: SharedTimer {
@@ -345,8 +353,12 @@ final class TimerStore {
         // Later than the timers it is based on, even if the other device's
         // clock is ahead: otherwise the other device would ignore this edit.
         copy.modifiedAt = max(clock(), library.modifiedAt.addingTimeInterval(0.001))
+        let accentChanged = copy.accent != library.accent
         library = copy
         storage.save(copy, key: .library)
+        applyAccent()
+        // The Live Activity shows the colour, too.
+        if accentChanged { sideEffects?.timerStateDidChange(timer, settings: settings) }
         libraryDidChangeLocally?(copy)
     }
 
@@ -355,8 +367,11 @@ final class TimerStore {
         guard remote.modifiedAt > library.modifiedAt else { return }
         var normalized = remote.normalized()
         normalized.modifiedAt = min(normalized.modifiedAt, clock().addingTimeInterval(Self.maxFutureSkew))
+        // From a version without colours: keep the one chosen here.
+        normalized.accent = normalized.accent ?? library.accent
         library = normalized
         storage.save(library, key: .library)
+        applyAccent()
     }
 
     func updateSettings(_ change: (inout FeedbackSettings) -> Void) {
